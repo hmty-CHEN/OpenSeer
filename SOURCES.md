@@ -15,6 +15,8 @@
 
 外部输入的精确提交、目录和分发范围见[数据说明](ASSET_AUDIT.md)。如较新的官方修复明确改变旧规则，本项目优先参考修复后的行为。
 
+[竞技限制表](data/meta/pvp_pools.json)取自上述配置镜像的 [Unity 竞技名单](https://github.com/SeerAPI/config-sources/blob/c7a4b0b74afe69c342004e6db39cda0afedd3b2a/unity/pvpBan.json)。感谢 SeerAPI 维护者保存可核对的版本。
+
 ## 机制解析、流程表和养成
 
 特别感谢 **[新萌小山东](https://space.bilibili.com/375750254)** 的专栏、图文动态与公开答疑。其针对结算先后、异常、免死、魂印和具体精灵的研究，是本项目拆分规则和设计回归测试的主要依据之一。索引收录了该作者的 267 条资料记录。建议从以下几篇读起。

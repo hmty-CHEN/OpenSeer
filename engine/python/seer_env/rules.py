@@ -6,7 +6,7 @@ from .data import PETS, TRAITS, implemented, pet_table
 from .moves import random_moves
 
 _f = ROOT.parent / 'data' / 'meta' / 'pvp_pools.json'
-POOLS = {p['type']: (p['quantity'], {x['id'] for x in p['pets']}) for p in json.loads(_f.read_text())['competitive']} if _f.exists() else {}
+POOLS = {p['type']: (p['quantity'], {x['id'] for x in p['pets']}) for p in json.loads(_f.read_text())['competitive']}
 
 
 def check_team(ids, mode='竞技'):

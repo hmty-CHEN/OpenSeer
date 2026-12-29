@@ -7,6 +7,11 @@
 !/MODEL_CARD.md
 !/ASSET_AUDIT.md
 !/requirements.txt
+!/data/
+/data/*
+!/data/meta/
+/data/meta/*
+!/data/meta/pvp_pools.json
 !/engine/
 !/tools/
 !/training/
@@ -58,3 +63,4 @@ docs/*
 !/SOURCES.md
 !docs/references.md
 !docs/license-zh.md
+!docs/decision.md

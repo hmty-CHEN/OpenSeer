@@ -1,6 +1,6 @@
 # OpenSeer · 策略快照 3,432,357,920
 
-v1.0.1 采用主线训练停止时保存的对战和选人网络的滑动平均参数，面向离线模拟研究。文件名中的数字是检查点记录的累计有效决策步数，包含历次迁移前的训练，不能换算成对局数。当前配套引擎为 1.3.16。
+v1.0.1 采用主线训练停止时保存的对战和选人网络的滑动平均参数。文件名中的数字是检查点记录的累计有效决策步数，包含历次迁移前的训练，不能换算成对局数。当前配套引擎为 1.3.16。
 
 | 网络 | 层数 | 宽度 | 注意力头 | 导出参数 |
 | --- | ---: | ---: | ---: | ---: |
@@ -40,9 +40,11 @@ python -m training.policy eval OpenSeer-3432357920.npz --pairs 16 --opponent typ
 
 ## 在 Python 中加载
 
+对于单局决策，[单局策略查询](docs/decision.md)负责阵容映射、跨回合记忆和动作筛选。直接使用两个网络时，可按下例加载参数。
+
 ```python
 from training.policy import load
 battle, draft = load("OpenSeer-3432357920.npz", device="cpu")
 ```
 
-对战输入处理见 [Memory](training/memory.py)，完整的批量对局调用见 [match](training/evaluate.py)。选人使用 [play](training/draft.py)。导出新版本时请重新测量并更新模型卡。
+对战输入处理见 [Memory](training/memory.py)，完整的批量对局调用见 [match](training/evaluate.py)。选人使用 [play](training/draft.py)。
