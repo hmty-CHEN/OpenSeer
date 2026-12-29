@@ -11,7 +11,7 @@ from .draft import play as choose
 from .inference import Inference
 from .memory import Memory
 from .net import kit_bits
-from .squads import KINDS
+from .squads import KINDS, render_pet
 
 
 KEYS = ("x", "action", "logp", "value", "reward", "keep", "learn", "guess", "member", "kit", "swap", "truth")
@@ -34,6 +34,26 @@ class Half:
 
     def update(self, frame, a):
         self.mem.update(frame, self.mem.frame(self.env.obs), a)
+
+
+def force(side, pet, suit, rng):
+    """专项对局在选人结束后替换一个出战位，并同步候选、禁用名单和精灵王计数。"""
+    if (side["team"][:, 0] == pet).any():
+        return side
+    team, cand, slot = (side[key].copy() for key in ("team", "cand", "slot"))
+    banned = list(side["banned"])
+    k = int(rng.integers(6))
+    have = np.flatnonzero(cand == pet)
+    if len(have):
+        slot[k] = have[0]
+    else:
+        if pet in banned:
+            banned[banned.index(pet)] = int(team[k, 0])
+        cand[slot[k]] = pet
+    team[k] = render_pet(pet, False, suit, rng, "strong" if rng.random() < .7 else "normal")
+    unused = (set(cand) | set(banned)) - set(team[:, 0])
+    team[0, 35] = 1 + sum(se.king(i) for i in unused)
+    return {**side, "team": team, "cand": cand, "slot": slot, "banned": banned}
 
 
 class Arena:
@@ -68,6 +88,11 @@ class Arena:
         for (opp, seat), w, side, d, odd in zip(plan, who, sides, data, rare.tolist()):
             # 打脚本的局几乎必胜，学不到选人；对方历史版本选的也不学
             learn = [x if n is self.drafter.net and opp not in ("type", "power") else None for x, n in zip(d, w)]
+            focus = C.get("focus")
+            if focus and rng.random() < focus["share"]:           # 加练：这局不记背包评分，也不给选人网络学
+                which = (0, 1) if rng.random() < focus["both"] else (int(rng.integers(2)),)
+                side = tuple(force(x, focus["pet"], int(self.squads.suit[x["row"]]), rng) if s in which else x for s, x in enumerate(side))
+                learn, odd = [None, None], True
             self.queue.append(dict(opp=opp, seat=seat, sides=side, by=[int(n is not None) for n in w], draft=learn, rare=odd))
 
     def begin(self, i):

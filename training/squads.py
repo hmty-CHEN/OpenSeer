@@ -34,7 +34,7 @@ PIDX = np.full(int(IDS.max()) + 1, -1, np.int32)
 PIDX[IDS] = np.arange(NP)
 USAGE = np.array([se.PETS[int(i)]["usage"] for i in IDS], float)
 _tier = json.loads((Path(__file__).parent / "data/tier.json").read_text())
-FRESH = np.flatnonzero(np.isin(IDS, _tier["新增"]))   # 1.2.0 新增的精灵
+FRESH = np.flatnonzero(np.isin(IDS, [*_tier["新增"], 9999]))   # 另加神流，不修改社区榜单
 _rank = {int(p): i for i, p in enumerate(_tier["顺序"])}
 _known = np.array([[_rank[int(p)], u] for p, u in zip(IDS, USAGE) if u > 0 and int(p) in _rank])
 for _i in np.flatnonzero(USAGE == 0):            # 没有使用率数据的，按榜单名次相近的估热度

@@ -1,8 +1,10 @@
-# OpenSeer
+# OpenSeer · 神流实验分支
 
 > **维护说明**　本仓库为一次性发布，预计不会持续适配后续游戏更新。模拟结果以本仓库收录的规则和数据版本为准。
 
-[下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.0/OpenSeer-3102970772.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.0.0) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
+[神流机制与训练设置](docs/shenliu.md) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md) · [返回主分支](https://github.com/hmty-CHEN/OpenSeer/tree/main)
+
+本分支按 2026 年 12 月官方前瞻推演神流的五个技能、魂印、三种神代元素和仪式。具体规则可能与正式服不同。默认有一半训练对局指定神流出战。本分支只发布实现和测试，主分支的 v1.0.0 权重不适用于此处新增的精灵、技能和系别表。
 
 用 6v6 离线模拟器研究赛尔号对战中的禁选、信息隐藏与自博弈。选人网络从双方各 12 只精灵的名单开始，完成禁用、首发和出阵排序。对战网络根据当前可见信息和之前的回合选择技能、换人或用药。
 
@@ -10,19 +12,17 @@
 | --- | --- |
 | [引擎 1.3.16](docs/engine.md) | C++20 内核、NumPy 批量环境、规则测试和两个最小训练示例 |
 | [训练代码](docs/training.md) | PyTorch、PPO、历史对手池和断点续训，支持 CPU 小规模验证、单卡和单机多卡 |
-| [模型卡](MODEL_CARD.md) | 选人和对战网络共 1,362 万个导出参数，FP32，权重与源码分开发行 |
+| [神流](docs/shenliu.md) | 前瞻规则、技能效果、出战概率与专项测试 |
 | [数据说明](ASSET_AUDIT.md) | 外部输入、固定版本、本地生成文件和许可范围 |
 | [来源与致谢](SOURCES.md) | 官方数据、新萌小山东等作者的专栏、社区判定表和[逐篇索引](docs/references.md) |
-
-[神流实验分支](https://github.com/hmty-CHEN/OpenSeer/tree/shenliu)单独收录根据官方前瞻推演的神流机制和专项训练代码。主分支及 v1.0.0 配套权重不包含神流。
 
 ## 第一次运行
 
 使用 Linux x86-64、Python 3.12、Git、Bash 和支持 C++20 的 g++。先阅读[数据说明](ASSET_AUDIT.md)，确认可以使用外部配置和统计数据。已有源码时，跳过前两行，从仓库根目录执行。
 
 ```bash
-git clone https://github.com/hmty-CHEN/OpenSeer.git
-cd OpenSeer
+git clone --branch shenliu https://github.com/hmty-CHEN/OpenSeer.git OpenSeer-shenliu
+cd OpenSeer-shenliu
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install numpy==1.26.4
@@ -32,16 +32,9 @@ python engine/examples/linear_pg.py --iters 5
 
 准备脚本会下载三个固定版本的公开仓库，在本地生成数据并编译动态库。已有对应 Git 工作树时直接运行 `tools/prepare.sh`，全程离线。示例用线性策略对战随机对手，只需要 NumPy。完整引擎自检用 `engine/check.sh`。
 
-## 评测一份权重
+## 验证神流
 
-先按 [PyTorch 安装说明](https://pytorch.org/get-started/locally/)选好对应 CPU 或 CUDA 的版本，再运行以下命令。把配套发行的 NPZ 放在项目根目录。如果只有源码，可直接从头训练。
-
-```bash
-python -m pip install -r requirements.txt
-python -m training.policy eval OpenSeer-3102970772.npz --pairs 16
-```
-
-本版本在模拟器中对属性规则脚本打了 192 局，183 胜 1 平 8 负。这个脚本参与过训练。评分方法、局限及校验值见[模型卡](MODEL_CARD.md)。
+在项目根目录运行 `python engine/tests/run.py shenliu`，可单独验证神流的技能和魂印。训练前先按 [PyTorch 安装说明](https://pytorch.org/get-started/locally/)安装对应版本，再运行 `python -m pip install -r requirements.txt`。
 
 ## 从头训练
 

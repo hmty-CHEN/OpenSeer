@@ -4,6 +4,7 @@
 import json, math, pathlib, re, sqlite3, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import soul_ir as IR
+import shenliu
 R = pathlib.Path(__file__).resolve().parent.parent
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 120
 d = sqlite3.connect(f'file:{R}/data/seer.db?mode=ro', uri=True); d.row_factory = sqlite3.Row
@@ -13,10 +14,13 @@ CAT = {'物理': 0, '特殊': 1, '属性': 2}
 types = d.execute('select id,name,parts from types order by id').fetchall()
 tix = {t['id']: i + 1 for i, t in enumerate(types)}           # 0 = 无系别
 parts = {t['id']: json.loads(t['parts']) for t in types}
+NAMES = {}
+shenliu.add_type(globals())
 out.append(f'constexpr int NTYPE={len(types)+1};')
 out.append('const TypeDef TYPES[NTYPE]={{0,0,0},' + ','.join('{%d,%d,%d}' % (t['id'], parts[t['id']][0], (parts[t['id']] + [0])[1]) for t in types) + '};')
 M = [[1.0] * (len(types) + 1) for _ in range(len(types) + 1)]
 for a, b, m in d.execute('select * from type_multiplier'): M[tix[a]][tix[b]] = m
+shenliu.fill_chart(globals())
 out.append('const float TMUL[NTYPE][NTYPE]={' + ',\n'.join('{' + ','.join(f'{x:g}' for x in r) + '}' for r in M) + '};')
 
 U = [dict(r) for r in d.execute('select * from pvp_usage')]
@@ -182,6 +186,7 @@ if N >= 120:
         for i in tail:
             if i >= start:
                 pets[i] = pets[i].replace('@', ','.join(str(add_skill(s)) for s in roster[i]['skills_adv']))
+shenliu.add_pet(globals())
 out.append(f'constexpr int CUSTOM0={sk_index[-101]};')
 out.append('int16_t ARGP[]={' + ','.join(map(str, pool)) + '};')
 out.append('EffUse EFFU[]={' + ','.join(eff_rows) + '};')
@@ -194,7 +199,7 @@ g = R / 'engine/gen'; g.mkdir(parents=True, exist_ok=True)
 names = {-1: '占位·先制攻击', -2: '占位·免控免弱', -3: '占位·强化恢复', -4: '占位·高威力', -5: '占位·第五技能'} | {-101 - k: f'自定义{k + 1}' for k in range(8)}
 for k in sk_index:
     if k <= -20000: names[k] = stone_names[k]
-    if k > 0: names[k] = d.execute('select name from skills where id=?', (k,)).fetchone()[0]
+    if k > 0: names[k] = NAMES.get(k) or d.execute('select name from skills where id=?', (k,)).fetchone()[0]
 for r in roster[1:]:
     if N >= 120 and r['id'] in TAIL: r['tail'] = 1
 (g / 'roster.json').write_text(json.dumps({'pets': roster, 'skills': {str(k): v for k, v in sk_index.items()}, 'skill_names': {str(k): v for k, v in names.items()}, 'stones': stones, 'types': [None] + [[t['id'], t['name']] for t in types]}, ensure_ascii=False, indent=0))
@@ -211,6 +216,7 @@ for off, e, t in eff_text:
     if t not in cache:
         r, bad, _ = P(t, 'USE_ANY'); cache[t] = [clip(x) for x in IR.pack(r)] if r and not bad else []      # 技能效果只有整句都看懂才用
     if cache[t]: eus.append((off, e, len(rows), len(cache[t]))); rows += cache[t]
+shenliu.add_ir(globals())
 assert len(rows) < 32000, len(rows)
 o = ['// 由 tools/gen_engine_data.py 生成，勿手改', f'constexpr int IRW={IR.W};', 'const i16 IRROW[][IRW]={' + ',\n'.join('{' + ','.join(map(str, r)) + '}' for r in rows) + '};']
 o.append('const struct SmIr { std::pair<int,int> v[NSM]{}; SmIr() { static const int T[][3]={' + ','.join('{%d,%d,%d}' % (k, *v) for k, v in sms.items()) + '}; for (const auto& t : T) v[t[0]] = {t[1], t[2]}; } const std::pair<int,int>& operator[](int i) const { return v[i]; } } SMIR;')

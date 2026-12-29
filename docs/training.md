@@ -1,5 +1,7 @@
 # 单卡与单机多卡训练
 
+本分支的[神流专项训练](shenliu.md)默认开启。使用独立目录从头训练，不要混用主分支的队伍库、检查点和评测缓存。
+
 先按 [项目说明](../README.md) 准备引擎和 PyTorch，然后在根目录运行以下命令。生成队伍库需要先完成数十万局离线模拟，首次训练还会生成评测集。CPU 线程紧张时可降低 `SQUAD_THREADS`。
 
 ```bash
@@ -56,7 +58,7 @@ python -m training.policy eval policy.npz --pairs 4
 
 ```bash
 set -e
-for test in ppo sort blind leak memory draft resume predictions squads dist; do
+for test in ppo sort blind leak memory draft resume predictions shenliu squads dist; do
     python -m "training.tests.test_$test"
 done
 ```

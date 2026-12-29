@@ -277,7 +277,7 @@ void bench_down(B& b, int side, int i) {
 }
 int bench_pp(B& b, int side, int i, int k, int n) { if (bench_safe(b)) return 0; Pet& p = b.s[side].pet[i]; const int d = std::min<int>(n, p.pp[k]); if (d > 0) p.pp[k] -= (i8)d; return std::max(0, d); }
 bool bench_mute(const B& b) {
-  for (const Side& s : b.s) for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid == 2574) return true;   // 万霆雷伊
+  for (const Side& s : b.s) for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid == 2574 || s.fx[i].eid == 5777) return true;   // 万霆雷伊、神迹·源质
   for (const Side& s : b.s) for (int i = 0; i < s.n; i++) if (alive(s.pet[i]) && s.pet[i].sm == 2098) return true;
   return false;
 }
@@ -843,7 +843,17 @@ static void judge(B& b) {
   b.phase = PH_END; b.winner = a == c ? 2 : a > c ? 0 : 1; TR("== 结束：%s（存活 %d:%d，第 %d 回合）", b.winner == 2 ? "平局" : b.winner ? "[1] 胜" : "[0] 胜", a, c, b.turn);
 }
 static bool waste(const B& b, int me, int k);
-static int expel_to(B& b, int me) { const Side& s = b.s[me]; int l[6], n = 0; for (int k = 0; k < s.n; k++) if (k != s.act && alive(s.pet[k])) l[n++] = k; return n ? l[rnd(b, n)] : -1; }
+static int expel_to(B& b, int me) {
+  const Side& s = b.s[me];
+  if (Timed* t = find_fx(b, me, 5751)) {  // 神流救场，指定换上。若已阵亡则按普通驱逐处理。
+    const int k = t->a[0];
+    del_fx(b, me, *t);
+    if (k >= 0 && k < s.n && k != s.act && alive(s.pet[k])) return k;
+  }
+  int l[6], n = 0;
+  for (int k = 0; k < s.n; k++) if (k != s.act && alive(s.pet[k])) l[n++] = k;
+  return n ? l[rnd(b, n)] : -1;
+}
 static void begin_turn(B& b) {
   b.phase = PH_ACTION; for (int i = 0; i < 2; i++) if (b.s[i].expel && n_alive(b, i) < 2) b.s[i].expel = 0;
 }

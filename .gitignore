@@ -58,3 +58,4 @@ docs/*
 !/SOURCES.md
 !docs/references.md
 !docs/license-zh.md
+!docs/shenliu.md
