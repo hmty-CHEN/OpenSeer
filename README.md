@@ -2,7 +2,7 @@
 
 > **维护说明**　本仓库为一次性发布，预计不会持续适配后续游戏更新。模拟结果以本仓库收录的规则和数据版本为准。
 
-[下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.0/OpenSeer-3102970772.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.0.0) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
+[下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.1/OpenSeer-3432357920.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.0.1) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
 
 用 6v6 离线模拟器研究赛尔号对战中的禁选、信息隐藏与自博弈。选人网络从双方各 12 只精灵的名单开始，完成禁用、首发和出阵排序。对战网络根据当前可见信息和之前的回合选择技能、换人或用药。
 
@@ -14,7 +14,7 @@
 | [数据说明](ASSET_AUDIT.md) | 外部输入、固定版本、本地生成文件和许可范围 |
 | [来源与致谢](SOURCES.md) | 官方数据、新萌小山东等作者的专栏、社区判定表和[逐篇索引](docs/references.md) |
 
-[神流实验分支](https://github.com/hmty-CHEN/OpenSeer/tree/shenliu)单独收录根据官方前瞻推演的神流机制和专项训练代码。主分支及 v1.0.0 配套权重不包含神流。
+[神流实验分支](https://github.com/hmty-CHEN/OpenSeer/tree/shenliu)单独收录根据官方前瞻推演的神流机制和专项训练代码。主分支及其配套权重不包含神流。
 
 ## 第一次运行
 
@@ -38,10 +38,10 @@ python engine/examples/linear_pg.py --iters 5
 
 ```bash
 python -m pip install -r requirements.txt
-python -m training.policy eval OpenSeer-3102970772.npz --pairs 16
+python -m training.policy eval OpenSeer-3432357920.npz --pairs 16
 ```
 
-本版本在模拟器中对属性规则脚本打了 192 局，183 胜 1 平 8 负。这个脚本参与过训练。评分方法、局限及校验值见[模型卡](MODEL_CARD.md)。
+v1.0.1 使用主线累计 3,432,357,920 步的推理权重。在模拟器中对属性规则脚本打了 192 局，176 胜 4 平 12 负。这个脚本参与过训练。评分方法、局限及校验值见[模型卡](MODEL_CARD.md)。
 
 ## 从头训练
 
