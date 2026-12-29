@@ -1,5 +1,7 @@
 # OpenSeer
 
+> **维护说明**　本仓库为一次性发布，预计不会持续适配后续游戏更新。模拟结果以本仓库收录的规则和数据版本为准。
+
 [下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.0/OpenSeer-3102970772.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.0.0) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
 
 用 6v6 离线模拟器研究赛尔号对战中的禁选、信息隐藏与自博弈。选人网络从双方各 12 只精灵的名单开始，完成禁用、首发和出阵排序。对战网络根据当前可见信息和之前的回合选择技能、换人或用药。
@@ -11,6 +13,8 @@
 | [模型卡](MODEL_CARD.md) | 选人和对战网络共 1,362 万个导出参数，FP32，权重与源码分开发行 |
 | [数据说明](ASSET_AUDIT.md) | 外部输入、固定版本、本地生成文件和许可范围 |
 | [来源与致谢](SOURCES.md) | 官方数据、新萌小山东等作者的专栏、社区判定表和[逐篇索引](docs/references.md) |
+
+[神流实验分支](https://github.com/hmty-CHEN/OpenSeer/tree/shenliu)单独收录根据官方前瞻推演的神流机制和专项训练代码。主分支及 v1.0.0 配套权重不包含神流。
 
 ## 第一次运行
 
@@ -51,8 +55,6 @@ GPUS=4 SEER_PER_CARD=4 training/launch.sh --out runs/shared
 
 [训练指南](docs/training.md)包含短跑验证、显存要求、各进程职责、保存与恢复方法。训练和评测都在离线模拟器中完成。使用本项目不需要游戏账号。
 
-## 参与开发
-
-规则修改请配一个能独立触发该规则的最小测试。改动观测或训练目标时请核对 [可见性测试](training/tests/test_leak.py) 和 [续训测试](training/tests/test_resume.py)。提交前运行 `python tools/audit.py` 检查 Git 暂存区。问题报告请只附复现命令、随机种子和最小合成样例。
+## 许可与致谢
 
 原创代码和配套策略参数采用 Apache 许可证 2.0 版（[中文参考译文](docs/license-zh.md) · [正式原文](LICENSE)）。感谢 [DeepSeer](https://github.com/twangrbag/DeepSeer)、[SeerAPI](https://github.com/SeerAPI) 和 [seer-pvp-ai](https://github.com/Yozakur4/seer-pvp-ai) 的公开资料。项目独立维护，游戏及第三方资料的权利归各自权利人。详见 [NOTICE](NOTICE)。
