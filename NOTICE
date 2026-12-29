@@ -1,0 +1,12 @@
+OpenSeer
+版权所有 © 2026 OpenSeer 贡献者
+
+本项目为独立的离线强化学习研究项目，与淘米、DeepSeer 及其他参考项目无隶属关系。
+原创代码及配套发行的策略参数采用 Apache 许可证 2.0 版，中文参考译文见 docs/license-zh.md，以 LICENSE 原文为准。
+游戏名称、角色名称及相关内容属于各自权利人。项目许可不覆盖外部数据。
+
+配置来源为 SeerAPI/config-sources 和 SeerAPI/patch-sources。
+效果参数切片与文本代入规则参考 SeerAPI/solaris。榜单统计来自 Yozakur4/seer-pvp-ai。
+特别感谢新萌小山东、云猫猫等机制研究者和烟花噫冷丶等专栏作者。完整来源与致谢见 SOURCES.md 和 docs/references.md。
+项目结构和模型说明参考 twangrbag/DeepSeer。未分发上述项目的实现或权重。
+数据范围与依赖版本见 ASSET_AUDIT.md。

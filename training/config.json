@@ -1,0 +1,11 @@
+{
+  "version": "v6-引擎1.3.16",
+  "env": {"info": "seen", "foe_stats": false, "mode": "竞技", "retreat": false, "allow_pass": false, "max_turn": 49, "items": 5, "half": true, "auto_reset": false},
+  "pots": 2, "rare": 0.25,
+  "net": {"d": 384, "layers": 6, "heads": 6},
+  "ppo": {"envs": 512, "steps": 64, "minibatch": 4096, "epochs": 1, "lam": 0.95, "clip": 0.15, "lr": 0.0002, "lr_min": 0.00002, "lr_max": 0.00045, "lr_late": 0.0001, "lr_hold": 1500000000, "betas": [0.9, 0.999], "eps": 0.00001, "decay": 0.01, "grad_clip": 0.5, "entropy": [0.01, 0.006], "entropy_steps": 50000000, "floor": 0.003, "value": 0.5, "guess": 0.1, "member": 0.05, "kit": 0.05, "swap": 0.05, "belief": 0.1, "kl_target": 0.02, "kl_stop": 0.045, "kl_rollback": 0.12, "average": 0.999},
+  "league": {"snapshot": 6000000, "limit": 14, "ready": 0.55, "bootstrap": {"type": 0.7, "power": 0.3}, "warm": {"self": 0.65, "recent": 0.2, "scripts": 0.15}, "league": {"self": 0.5, "recent": 0.2, "history": 0.3}},
+  "draft": {"d": 192, "layers": 3, "heads": 6, "share": [0.5, 0.8], "open": 0.5, "lam": 0.95, "least": 1024, "batch": 512, "epochs": 1, "clip": 0.15, "lr": 0.0003, "lr_min": 0.00003, "lr_max": 0.0005, "vocab": 0.1, "value": 0.5, "entropy": 0.01, "kl_target": 0.01, "kl_rollback": 0.1, "average": 0.99},
+  "evolve": 4000000,
+  "eval": {"every": 40000000, "pairs": 64, "future": 16, "fresh": 21, "draft": 32, "seed": 40271, "resamples": 4000}
+}
