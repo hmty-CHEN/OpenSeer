@@ -15,6 +15,8 @@
 
 外部输入的精确提交、目录和分发范围见[数据说明](ASSET_AUDIT.md)。如较新的官方修复明确改变旧规则，本项目优先参考修复后的行为。
 
+[竞技限制表](data/meta/pvp_pools.json)取自上述配置镜像的 [Unity 竞技名单](https://github.com/SeerAPI/config-sources/blob/c7a4b0b74afe69c342004e6db39cda0afedd3b2a/unity/pvpBan.json)。感谢 SeerAPI 维护者保存可核对的版本。
+
 ## 神流前瞻
 
 感谢赛尔号官方公开的神流前瞻资料。[《版本更新指引——2026.12.25》](https://www.bilibili.com/read/cv54556283/)的下周预告提到神流即将登场。种族值、技能、魂印和元素机制依据同月的神流官方前瞻长图整理。长图的独立发布链接尚未核实，未转载原图。预告仅用于确认登场背景。模拟编号、系别克制推算和有歧义的结算顺序均为本项目的实验设定，详见[神流机制说明](docs/shenliu.md)。

@@ -4,21 +4,22 @@
 
 [神流机制与训练设置](docs/shenliu.md) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md) · [返回主分支](https://github.com/hmty-CHEN/OpenSeer/tree/main)
 
-本分支按 2026 年 12 月官方前瞻推演神流的五个技能、魂印、三种神代元素和仪式。具体规则可能与正式服不同。默认有一半训练对局指定神流出战。本分支只发布实现和测试，主分支的 v1.0.0 权重不适用于此处新增的精灵、技能和系别表。
+本分支按 2026 年 12 月官方前瞻推演神流的五个技能、魂印、三种神代元素和仪式。具体规则可能与正式服不同。默认有一半训练对局指定神流出战。本分支只发布实现和测试，主分支的权重不适用于此处新增的精灵、技能和系别表。
 
-用 6v6 离线模拟器研究赛尔号对战中的禁选、信息隐藏与自博弈。选人网络从双方各 12 只精灵的名单开始，完成禁用、首发和出阵排序。对战网络根据当前可见信息和之前的回合选择技能、换人或用药。
+OpenSeer 提供赛尔号 6v6 对战模拟器、禁选与对战策略模型，以及自博弈训练代码。选人网络从双方各 12 只精灵的名单开始，完成禁用、首发和出阵排序。对战网络根据当前可见信息和之前的回合选择技能、换人或用药。
 
 | 组件 | 内容 |
 | --- | --- |
 | [引擎 1.3.16](docs/engine.md) | C++20 内核、NumPy 批量环境、规则测试和两个最小训练示例 |
+| [单局策略查询](docs/decision.md) | 通过 Python 或逐行 JSON 输入精灵名称或编号、动作和回合结果，获取中文建议与动作概率 |
 | [训练代码](docs/training.md) | PyTorch、PPO、历史对手池和断点续训，支持 CPU 小规模验证、单卡和单机多卡 |
 | [神流](docs/shenliu.md) | 前瞻规则、技能效果、出战概率与专项测试 |
-| [数据说明](ASSET_AUDIT.md) | 外部输入、固定版本、本地生成文件和许可范围 |
+| [数据说明](ASSET_AUDIT.md) | 固定数据版本、竞技限制表、离线数据包和许可范围 |
 | [来源与致谢](SOURCES.md) | 官方数据、新萌小山东等作者的专栏、社区判定表和[逐篇索引](docs/references.md) |
 
 ## 第一次运行
 
-使用 Linux x86-64、Python 3.12、Git、Bash 和支持 C++20 的 g++。先阅读[数据说明](ASSET_AUDIT.md)，确认可以使用外部配置和统计数据。已有源码时，跳过前两行，从仓库根目录执行。
+使用 Linux x86-64、Python 3.12、Git、Bash 和支持 C++20 的 g++。已有源码时，跳过前两行，从仓库根目录执行。已有同一分支和版本的离线数据包时，按[数据说明](ASSET_AUDIT.md)还原并编译，跳过下载步骤。
 
 ```bash
 git clone --branch shenliu https://github.com/hmty-CHEN/OpenSeer.git OpenSeer-shenliu
@@ -30,7 +31,7 @@ tools/prepare.sh --fetch
 python engine/examples/linear_pg.py --iters 5
 ```
 
-准备脚本会下载三个固定版本的公开仓库，在本地生成数据并编译动态库。已有对应 Git 工作树时直接运行 `tools/prepare.sh`，全程离线。示例用线性策略对战随机对手，只需要 NumPy。完整引擎自检用 `engine/check.sh`。
+`tools/prepare.sh --fetch` 补齐缺少的上游数据，生成静态表并编译引擎。若 `refs/` 中已有对应版本，运行 `tools/prepare.sh` 即可。线性策略示例只依赖 NumPy，完整引擎自检用 `engine/check.sh`。
 
 ## 验证神流
 
@@ -46,7 +47,7 @@ GPUS=4 training/launch.sh --out runs/multi
 GPUS=4 SEER_PER_CARD=4 training/launch.sh --out runs/shared
 ```
 
-[训练指南](docs/training.md)包含短跑验证、显存要求、各进程职责、保存与恢复方法。训练和评测都在离线模拟器中完成。使用本项目不需要游戏账号。
+[训练指南](docs/training.md)包含短跑验证、显存要求、各进程职责、保存与恢复方法。
 
 ## 许可与致谢
 

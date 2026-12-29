@@ -1,12 +1,50 @@
-# 数据与发行范围
+# 数据准备与离线数据包
 
-[来源与致谢](SOURCES.md)列出官方、社区和技术资料的作者、出处及使用位置。
+本分支包含[神流模拟参数](tools/shenliu.py)。神流的精灵、技能和系别表与主分支不同，请分别构建。离线数据包是本地构建后可复用的静态表集合，发行页没有单独提供下载。
 
-源码包包含引擎和训练实现、回归测试、规则编号、特征映射、训练配置和文档。本分支额外提供[神流模拟参数](tools/shenliu.py)，不附带前瞻原图和训练权重。运行时无需个人配置、原始对局、开发记录、运行日志、客户端文件或完整训练检查点。
+| 已有材料 | 在项目根目录执行 |
+| --- | --- |
+| 只有源码 | `tools/prepare.sh --fetch` 下载固定版本的外部数据并构建 |
+| 源码和三个指定版本的 Git 工作树 | `tools/prepare.sh` 在本地生成数据并编译 |
+| 源码和同一版本的离线数据包 | 按下文还原文件，运行 `engine/build.sh` |
 
-## 外部输入
+## 离线复用
 
-准备脚本在 `refs/` 下按下表查找三个 Git 工作树。下载前请自行核对各来源的授权及适用条款。未提供明确许可的材料请先取得使用权限。Apache-2.0 仅适用于本项目有权许可的部分。
+在已经完成构建的目录中，用以下命令保存静态表和竞技限制表。包内没有模型权重、Python 依赖、训练队伍库或机器相关的动态库。
+
+```bash
+tar -czf OpenSeer-data.tar.gz engine/gen/data.inc engine/gen/ir.inc engine/gen/roster.json engine/gen/gear.json engine/gen/ir.json data/meta/pvp_pools.json
+sha256sum OpenSeer-data.tar.gz > OpenSeer-data.tar.gz.sha256
+```
+
+在另一份**同分支、同版本**的干净源码目录中放入这两个文件。准备好编译器和 Python 依赖后执行以下命令。静态表中的编号顺序会影响模型输入，不能仅凭数组尺寸判断兼容性。
+
+```bash
+sha256sum -c OpenSeer-data.tar.gz.sha256
+tar -xzf OpenSeer-data.tar.gz
+engine/build.sh
+PYTHONPATH=engine/python python - <<'PY'
+from seer_env import POOLS, schema
+assert {k: (q, len(ids)) for k, (q, ids) in POOLS.items()} == {1: (2, 12), 2: (3, 25), 3: (0, 3)}
+print("引擎版本", schema()["version"], "数据签名", schema()["sign"])
+PY
+```
+
+`data.inc` 与 `ir.inc` 用于编译。`roster.json`、`gear.json` 和 `ir.json` 分别提供名单与技能、装备和效果特征。完成还原后可运行[模拟器示例](docs/engine.md)。[单局策略查询](docs/decision.md)另需对应的 NPZ 权重。
+
+## 竞技限制表
+
+源码附带 [pvp_pools.json](data/meta/pvp_pools.json)。[生成脚本](tools/gen_meta.py)从[官方配置的社区镜像](https://github.com/SeerAPI/config-sources/blob/c7a4b0b74afe69c342004e6db39cda0afedd3b2a/unity/pvpBan.json)提取池类型、数量上限和精灵编号。完整构建会从同一来源重新生成这张表。竞技模式按下表检查名单，狂野模式不使用这些限制。
+
+| 类型 | 池内精灵数 | 每份名单上限 |
+| --- | ---: | ---: |
+| 1 · 限制池 | 12 | 2 |
+| 2 · 准限制池 | 25 | 3 |
+| 3 · 禁止池 | 3 | 0 |
+
+## 外部数据版本
+
+准备脚本在 `refs/` 下按下表查找三个 Git 工作树。外部数据适用各自来源的许可和使用条款，项目的 Apache 许可证不覆盖这些资料。具体引用与致谢见[来源与致谢](SOURCES.md)。
 
 | 本地目录与上游 | 固定提交 | 用途 |
 | --- | --- | --- |
@@ -14,7 +52,7 @@
 | [SeerAPI__patch-sources](https://github.com/SeerAPI/patch-sources/tree/c6477623288e3fb7a310a0cc8fe4b83f2f913f31) | `c647762` | 效果描述和参数修订，遵循上游 MIT 许可 |
 | [Yozakur4__seer-pvp-ai](https://github.com/Yozakur4/seer-pvp-ai/tree/a1a55f81da8cfe057d17ce876b12851ef59fd92f) | `a1a55f8` | 仅读取巅峰榜单下的全段位双榜合并 CSV |
 
-`tools/prepare.sh --fetch` 仅在目录缺失时下载，不覆盖已有工作树。遇到版本不符或已跟踪的改动会停止。准备过程只解析上述数据文件，不运行上游程序。固定版本不可用时，可将已获授权的对应 Git 工作树放到表中路径。
+`tools/prepare.sh --fetch` 仅在目录缺失时下载，不覆盖已有工作树。遇到版本不符或已跟踪的改动会停止。准备过程只解析上述数据文件，不运行上游程序。已有本地副本时，目录中需要保留 Git 元数据，以便核对提交版本。
 
 ## 随源码保留的数值
 
@@ -24,6 +62,6 @@
 - `pp_shift.json` 保存模拟自博弈中按技能和魂印编号汇总的 PP 变化估计，不含单局记录。
 - 注释里的 cv、opus、rpid 等数字指向公开机制资料。文中引用的游戏名称、术语及资料均归各自权利人所有。
 
-## 本地生成
+## 本地生成的其他文件
 
-`data/`、`engine/gen/`、`engine/build/`、`training/data/*.pt` 和 `runs/` 均在本地生成并默认忽略。公开实现使用通用培养规则。请勿上传第三方原始配置、生成表、个人配装、检查点、日志、截图或未经检查的压缩包。
+完整构建还会生成 `data/seer.db` 等中间数据和 `engine/build/` 下的编译产物。训练队伍库保存在 `training/data/squads-v6.pt`，训练示例将运行结果保存在 `runs/` 下的子目录中。这些文件均不随源码分发。

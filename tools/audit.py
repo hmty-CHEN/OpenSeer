@@ -7,9 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ALLOW = re.compile(
     r"\.gitignore|LICENSE|NOTICE|SOURCES\.md|README\.md|MODEL_CARD\.md|ASSET_AUDIT\.md|requirements\.txt"
-    r"|docs/(?:training|engine|references|license-zh|shenliu)\.md|engine/(?:VERSION|build\.sh|check\.sh)"
+    r"|docs/(?:training|engine|references|decision|license-zh|shenliu)\.md|engine/(?:VERSION|build\.sh|check\.sh)"
     r"|engine/src/\w+\.(?:cpp|h|inc)|engine/(?:python/seer_env|examples|tests)/\w+\.py"
     r"|training/(?:\w+\.py|tests/test_\w+\.py|config\.json|launch\.sh)"
+    r"|data/meta/pvp_pools\.json"
     r"|training/data/(?:cores|tier|hidden_counters|fx_sort|pp_shift)\.json"
     r"|tools/(?:(?:audit|build_db|build_priority|gen_engine_data|gen_gear_data|gen_meta|shenliu|soul_ir)\.py|prepare\.sh)"
 )
