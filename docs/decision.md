@@ -51,6 +51,7 @@ print(result["phase"], result["choice"])
 | `teams` | `start` | 清空记忆，开始新局 |
 | `actions` | `step` | 处理双方动作和可选的结算信息，返回下一步策略 |
 | `own` 和 `foe` | `draft` | 查询禁选策略，见下文 |
+| `"op":"lineup"` 和 `pool` | `lineup` | 筛选 12 只竞技背包，可独立调用。[阵容筛选](lineup.md) |
 | 空对象 `{}` 或仅有 `side`、`allowed`、`rollout` | `predict` | 查询当前局面，不推进 |
 
 ## 短推演

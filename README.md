@@ -44,6 +44,8 @@ python -m training.policy eval OpenSeer-EMA-8515516136.npz --pairs 16
 
 单局查询运行 `python -m training.decision OpenSeer-EMA-8515516136.npz`，每行输入一个 JSON 对象。加上 `--rollout` 可对候选动作做短推演。查询和评测均无需生成训练队伍库。[请求示例与参数](docs/decision.md)
 
+把已有精灵整理成 JSON 名单，即可在本地筛选 12 只竞技背包。支持必带、不带、对手名单和当前背包对比。[阵容筛选与 Agent 提示词](docs/lineup.md)
+
 v1.1.0 发布由 10 份检查点组成的 EMA 权重，最新检查点为 8,515,516,136 步。配套引擎为 1.3.34。[选取方法与校验值](MODEL_CARD.md)
 
 ## 从头训练

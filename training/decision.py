@@ -10,6 +10,7 @@ import torch
 
 from .data import INDEX
 from .draft import pack
+from .lineup import find_lineups
 from .policy import load
 from .position import Position, check, number, observations, pet_id, pet_name, roster, specs, vector
 from .ppo import forward, tensors
@@ -26,7 +27,7 @@ def result(logp, legal, labels, **extra):
 
 
 class Policy:
-    """每个实例维护一局。start 重置局面，draft 和 predict 不推进对局。"""
+    """每个实例维护一局。start 重置局面，draft、lineup 和 predict 不推进对局。"""
 
     def __init__(self, path, *, rollout=False):
         self.rollout_config = settings(rollout)
@@ -145,6 +146,8 @@ class Policy:
         if op == "draft":
             check({"own", "foe"} <= args.keys() <= {"own", "foe", "history", "lost"}, "请检查禁选字段")
             return self._pick(**args)
+        if op == "lineup":
+            return find_lineups(self.draft, args)
         side = number(args.pop("side", 0), 0, 1, "side")
         allowed = args.pop("allowed", None)
         search = settings(args.pop("rollout")) if "rollout" in args else self.rollout_config
@@ -169,7 +172,7 @@ class Policy:
             self.position = pos
             return output
         pos = self.position
-        check(op in ("step", "predict"), "op 应为 start、step、predict 或 draft")
+        check(op in ("step", "predict"), "op 应为 start、step、predict、draft 或 lineup")
         check(pos is not None, "请先提交 start")
         if op == "predict":
             check(not args, "predict 只接受 side、allowed、rollout")
