@@ -50,7 +50,7 @@ class League:
         d["active"].append(name)
         d["steps"][name], d["recent"][name], d["elo"][name] = steps, [], d["current"]
         d["ladder"].append(dict(name=name, elo=round(d["current"], 1)))
-        if len(d["active"]) > S["limit"]:
+        while len(d["active"]) > S["limit"]:
             at = [d["steps"][k] for k in d["active"]]
             gap = [at[i + 1] / at[i - 1] for i in range(1, len(at) - 2)]
             old = sum(a < at[-1] / 10 for a in at)  # 不到当前一成步数的只留最老一个，其余早被打穿，占着位置没用

@@ -1,4 +1,4 @@
-"""第 6 批交叉核对后改正的判定，以及官方 2026-11-13 对粉转真、无法附加异常的改动。"""
+"""第 6 批交叉核对后改正的判定（docs/核对/第6批_E1.md、第6批_E2.md），以及官方 2026-11-13 对粉转真、无法附加异常的改动。"""
 from seer_env.data import ST
 from test_a2 import S, hit, NOP, N, ME, FOE, mk, lost
 from test_check_a import own

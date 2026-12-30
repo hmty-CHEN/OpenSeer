@@ -205,6 +205,17 @@ def render_pet(pet, awake, suit, rng, profile="normal"):
     return se.loadout(pet, build=b, suit=s[0], title=s[1], visor=s[2], res=res, adv=adv)
 
 
+def regem(specs, rng):
+    """换引擎后吃不到威力宝石的技能（连击、必定变威力，1.3.18 起）还镶着它的，按实际用量重抽一颗。原地改，返回改了几颗。"""
+    power, n = se.GEMS["威力"], 0
+    for x in specs.reshape(-1, specs.shape[-1]):
+        for k in np.flatnonzero(x[23:28] == power):
+            if x[1 + k] and se.is_varied(int(x[1 + k])):
+                x[23 + k] = se.GEMS[se.random_gems(int(x[0]), [int(x[1 + k])], rng, int(x[20]))[int(x[1 + k])]]
+                n += 1
+    return n
+
+
 def fill_res(specs):
     """旧配置只有 3 项单项抗性：补满 6 项并加上 5% 全抗，其余不动。固定评测对局换引擎时用。"""
     name = {v: k for k, v in se.ST.items()}
@@ -610,6 +621,46 @@ class Squads:
         self._derive()
 
     @classmethod
+    def refresh(cls, state):
+        """在线换引擎。旧评分按编号保留，新精灵先给均分，分散放进三类训练背包。"""
+        rng = np.random.default_rng(20261229)
+        old = PIDX[np.asarray(state["pet_ids"])]
+        if (old < 0).any():
+            raise ValueError("新引擎缺少原有已实现精灵")
+        rating = np.full(NP, float(state["pet_rating"].mean()))
+        rating[old] = state["pet_rating"].numpy()
+        data = {a: state[a].numpy().copy() for a in cls.ARRAYS}
+        gems = regem(data["specs"], rng)
+        self = cls(dict(data, pet_rating=rating, next_uid=state["next_uid"]))
+        fresh = np.setdiff1d(np.arange(NP), old)
+        # 每类最多更换两成，单次只新增一只时也给它一些出场机会。
+        targets = {}
+        for rows in self.rows:
+            n = min(len(rows) // 5, len(fresh) * 24)
+            for i, row in enumerate(rng.permutation(rows)[:n]):
+                targets[row] = fresh[i % len(fresh)]
+        for row, team in enumerate(self.pidx):
+            era = int(self.era[row])
+            if row not in targets and legal(team, era):
+                continue
+            first = [targets[row]] if row in targets else []
+            if first and ERAS[era, first[0]] == 0:
+                era = int(rng.choice(np.flatnonzero(ERAS[:, first[0]] > 0)))
+            for _ in range(100):
+                pets = fill([*first, *rng.permutation(team)], rng, USAGE, era=era)
+                if len(pets) == 12 and legal(pets, era) and bucket(pets):
+                    break
+            else:
+                raise RuntimeError("新阵容无法满足限制池及训练分桶")
+            rng.shuffle(pets)
+            tag, suit = int(self.tag[row]), int(self.suit[row])
+            profile = TAGS[tag] if tag >= 0 else KINDS[self.kind[row]]
+            self._put(row, build(pets, suit, rng, profile), suit, tag, 1500, [], era)
+        self._derive()
+        print(f"新增 {len(fresh)} 只精灵，重配 {self.next_uid - state['next_uid']} 个背包，换掉白镶的威力宝石 {gems} 颗", flush=True)
+        return self
+
+    @classmethod
     def carry(cls, state, **kw):
         """换引擎：能上场的精灵没变就原样带过去（评分、场次都留着），变了才重配。"""
         if state["pet_ids"] == [int(x) for x in IDS]:
@@ -783,6 +834,23 @@ class Squads:
         self.next_uid += 1
         added.append((int(self.uid[row]), KINDS[self.kind[row]], specs.copy()))
 
+    def plan_evolution(self, seed):
+        """在本批记完分的副本上进化，按新 uid 顺序传递替换行。"""
+        copy = Squads(dict(next_uid=self.next_uid, **{k: getattr(self, k).copy() for k in self.ARRAYS}))
+        added = copy.evolve(np.random.default_rng(seed))
+        rows = np.flatnonzero(copy.uid != self.uid)
+        rows = rows[np.argsort(copy.uid[rows])]
+        if not np.array_equal(copy.uid[rows], [uid for uid, _, _ in added]):
+            raise ValueError("进化行与新增队伍顺序不一致")
+        return rows, copy.next_uid, {k: getattr(copy, k)[rows] for k in self.ARRAYS if k != "pet_rating"}
+
+    def commit_evolution(self, patch):
+        rows, self.next_uid, data = patch
+        for k, values in data.items():
+            getattr(self, k)[rows] = values
+        self._derive()
+        return [(int(self.uid[i]), KINDS[self.kind[i]], self.specs[i].copy()) for i in rows]
+
     def evolve(self, rng, min_games=20):
         self._spread()
         added = []
@@ -874,6 +942,11 @@ class Squads:
         out["banned"] = {se.PETS[int(IDS[i])]["name"]: float(share[i]) for i in BANNED}
         out["top_pets"] = [[se.PETS[int(IDS[i])]["name"], round(float(self.pet_rating[i]), 3)] for i in top[:8]]
         return out
+
+
+def evolve_apart(data, seed):
+    """在独立进程里算一次进化，返回替换行。data 是各数组的副本和 next_uid。"""
+    return Squads(data).plan_evolution(seed)
 
 
 def held_out(seed, pairs):

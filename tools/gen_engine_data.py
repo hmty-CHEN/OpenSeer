@@ -195,8 +195,10 @@ names = {-1: '占位·先制攻击', -2: '占位·免控免弱', -3: '占位·�
 for k in sk_index:
     if k <= -20000: names[k] = stone_names[k]
     if k > 0: names[k] = d.execute('select name from skills where id=?', (k,)).fetchone()[0]
+# 已补齐专属效果的精灵保留原始下标，只解除近似标记。
+PROMOTED = {3809, 4459, 4756}
 for r in roster[1:]:
-    if N >= 120 and r['id'] in TAIL: r['tail'] = 1
+    if N >= 120 and r['id'] in TAIL and r['id'] not in PROMOTED: r['tail'] = 1
 (g / 'roster.json').write_text(json.dumps({'pets': roster, 'skills': {str(k): v for k, v in sk_index.items()}, 'skill_names': {str(k): v for k, v in names.items()}, 'stones': stones, 'types': [None] + [[t['id'], t['name']] for t in types]}, ensure_ascii=False, indent=0))
 # 魂印、技能效果原文拆成的条目
 ST = {n: i for i, n in enumerate('麻痹 中毒 烧伤 _3 寄生 冻伤 害怕 疲惫 睡眠 石化 混乱 衰弱 山神守护 易燃 狂暴 冰封 流血 _17 _18 瘫痪 失明 异常免疫 焚烬 诅咒 烈焰诅咒 致命诅咒 虚弱诅咒 感染 束缚 失神 沉默 臣服 凝滞 星赐 星哲 超频 沸涌 砥砺 星赎 神游 空定 狂信 雷解 渐冻 魇昧'.split())}

@@ -9,7 +9,8 @@ def mk(pet, me=None, foe=None, **kw): return _mk(pet, me or [NOP], fsk=foe or [N
 
 
 def test_listed_with_real_data():
-    t = tail_pets(); assert len(t) > 1600 and not set(t) & set(implemented()) and {4459, 4756, 3809} <= set(t)
+    t = tail_pets(); assert len(t) > 1600 and not set(t) & set(implemented()) and {3329, 3463} <= set(t)
+    assert {4459, 4756, 3809} <= set(implemented())
     b = Battle([4459], [0]); assert b.get('type', 0) and min(b.pp(0)[:4]) > 0 and b.get('sm', 0) == 1672
 
 
@@ -39,7 +40,9 @@ def test_reflect_is_seen():
 def test_unknown_premise_never_fires():
     from seer_env import soulmark_items
     assert all(len(r) == 14 for v in soulmark_items().values() for r in v)
-    b = mk(3809, [hit()], foe=[hit()]); b.step(0, 0); assert '先制 0:' in b.log, b.log                              # 龙神哈莫的“战之龙魂”先制 +3 属于没看懂的前提，不能一直生效
+    b = mk(4400, [hit()], foe=[hit()]); b.step(0, 0)
+    assert b.get('prio', 0) == 0  # 圣律剑灵未满足三柄圣剑的条件，不能平白获得先制。
+    b = mk(3809, [hit()], foe=[hit()]); b.step(0, 0); assert '先制 0:' in b.log, b.log                              # 龙神哈莫的“战之龙魂”先制 +3 必须由技能开启，不能一直生效
 
 
 def test_fuzz_tail():

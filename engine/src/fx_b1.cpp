@@ -1,6 +1,7 @@
 // 第1批 B：灭战神决·盖亚、柯尔霍德、镇世·乔特鲁德、混元天尊、光之惩戒·英卡洛斯、圣甲·盖亚、混沌地王莱茵哈特、
-
+// 圣光莫妮卡、薇尔诗、极渊DS-001、武心婵、帝录天锋、狂沙之主·萨特。近似和未做到的内容见 docs/近似/b1.md。
 #include "seer.h"
+#include "hero_vow.h"
 namespace seer {
 namespace {
 // ───── 自定义编号 4200～4299 ─────
@@ -136,7 +137,7 @@ void god_hook(B& b, int me, int eid, int h) {
 
 // ═════════════════ 盖亚 ═════════════════
 FX_USE(2299) { if (dispel(b, me, opp(me))) { const Pet& o = P(b, opp(me)); for (int i = 0; i < 5; i++) if (o.sk[i] && SK[o.sk[i]].cat != ATTR) pp_zero(b, me, opp(me), i); } }
-FX_WHILE(2294, H_AFTER) { if (fx_ok(b) && b.cx.atk == me) evolve(b, me); }
+FX_WHILE(2294, H_AFTER) { if (fx_ok(b) && b.cx.atk == me) evolve(b, me); }      // 伤害按衍化前的武道算，打完才衍化（、的图标和伤害）
 FX_USE(2301) { react_fx(b, me, 2301, a[0]); }
 FX_ON(2301, H_VALID) { if (foe_atk(b, me) && !b.cx.invalid) imm_attack(b); }
 FX_USE(1693) { turns_fx(b, me, 1693, a[0], {a[1], a[2]}); }
@@ -173,13 +174,13 @@ SOULMARK(1967, hooks({H_ROUND_START, H_BATTLE_END, H_POWER, H_ONHIT, H_DMG_PRE, 
     case H_LEAVE: evolve_leave(p); break;
     case H_AFTER: if (foe_atk(b, me) && b.cx.helm && guard()) evolve(b, me); break;        // 对手攻击打在盔上不影响衍化
     case H_BATTLE_END: heal_frac(b, me, p.v[0] == 0 ? 2 : 1, 6); break;
-    case H_POWER: case H_ONHIT: case H_DMG_PRE:
+    case H_POWER: case H_ONHIT: case H_DMG_PRE:                                                       // “使用技能时附加”早于技能效果：先被对手的弹粉弹回来，自己的消回合才把它消掉；也早于对手“命中时令其臣服”（ 第 1 局第 25 步）；没命中的在后一个点补
       if (b.cx.atk == me && h == (!b.cx.hit ? H_DMG_PRE : b.cx.cat == ATTR ? H_ONHIT : H_POWER)) pct_max(b, me, opp(me), p.v[0] == 1 ? 2 : 1, 6);
       break;
     case H_UP: if (my_atk(b, me)) hurt_up(b, p.v[0] == 2 ? 100 : 50); break;
     case H_BLOCK: {
       if (!foe_atk(b, me) || b.cx.dmg <= 0 || !guard()) break;
-      const i32 v = b.cx.dmg; block_dmg(b);
+      const i32 v = b.cx.dmg; if (!p.v[1]) block_dmg(b);   // 逆转轨迹下抵挡“改为”反弹：伤害照常受到（实战 体力 416，对上）
       if (p.v[1]) pct_dmg(b, me, opp(me), v); else p.v[2] = (i16)std::min<i32>(30000, p.v[2] + v);
       evolve(b, me);
     } break;
@@ -241,7 +242,7 @@ FX_WHILE(1431, H_PRIO, H_POWER) {
 }
 FX_USE(1269) { react_fx(b, me, 1269, a[0], {a[1]}); }
 FX_ON(1269, H_PRE) { if (foe_atk(b, me)) drain_pct(b, me, 1, t.a[0]); }
-FX_USE(861) { add_fx(b, me, 861, a[0], -1, TF_ROUND, {a[1]}); }
+FX_USE(861) { add_fx(b, me, 861, a[0], -1, TF_ROUND, {a[1]}); }                                           // 后出手不延长（图标 243，2026-12-28 实战 12 次；同一招的 1269、1165 照样延长）
 FX_ON(861, H_AFTER) { if (b.cx.atk == opp(me) && b.cx.cat == ATTR) pp_sub_all(b, opp(me), t.a[0]); }
 FX_USE(1432) { const int pct = xin_alive(P(b, me)) ? 50 : xin_dead(P(b, me)) ? 100 : 0; if (chance(b, pct)) react_fx(b, me, 821, 2); }
 FX_USE(1397) { boost_all(b, me, hp_below(b, me, 1, a[1]) ? a[0] * 2 : a[0]); }
@@ -249,12 +250,12 @@ FX_USE(1434) { if (xin_dead(P(b, me))) count_fx(b, me, X_HALF_ONCE, 1); }
 FX_ON(4213, H_DOWN) { if (foe_atk(b, me) && b.cx.dmg > 0) { b.cx.down += 50; use_cnt(b, me, t); } }
 FX_WHILE(1256, H_AFTER) {
   if (!fx_ok(b)) return;
-  if (b.cx.dealt < a[0] && inflict(b, me, opp(me), a[1]) != INF_OK) count_fx(b, me, X_NEXT_UP, a[2], {a[3]});
+  if (b.cx.dealt < a[0] && inflict(b, me, opp(me), a[1]) != INF_OK) count_fx(b, me, X_NEXT_UP, a[2], {a[3]});   // 伤害 ≥300 时整条不执行：图标 410 只在“低于 300 而疲惫没挂上”时出现（2026-12-28 实战，≥300 的 15 次一次都没有）
 }
 FX_ON(4214, H_UP) { if (my_atk(b, me)) { dmg_up(b, t.a[0]); use_cnt(b, me, t); } }
 FX_USE(1435) { if (xin_alive(P(b, me)) && reverse_down(b, me)) react_fx(b, me, 478, 2); }
 FX_USE(1436) { kill_fx(b, me, 1436, {a[0], a[1]}); }
-FX_ON(1436, H_KILL) { if (chance(b, t.a[0])) heal_frac(b, me, 1, 1); else boost_all(b, me, t.a[1]); }
+FX_ON(1436, H_KILL) { if (chance(b, t.a[0])) heal_frac(b, me, 1, 1); else boost_all(b, me, t.a[1]); }   // 整句以击败为前提：没击败时什么都没有（2026-12-28 实战 4 次没加、击败 1 次加了）
 FX_WHILE(1437, H_AFTER, H_UP) {
   if (!fx_ok(b) || b.cx.atk != me) return;
   if (h == H_AFTER) { if (xin_alive(P(b, me))) heal(b, me, b.cx.dealt / 2, true); }
@@ -268,7 +269,7 @@ SOULMARK(1061, hooks({H_XDMG, H_ENTER, H_ROUND_START, H_UP, H_BLOCK, H_PINK_IMM,
   switch (h) {
     case H_ENTER:
       if (p.enters != 1) break;
-      if (b.s[me].act == 0) { add_fx(b, me, BK_NO_SWITCH, 1, -1, 0, {}, 1061); if (chance(b, 50)) expel(b, opp(me)); }
+      if (b.s[me].act == 0) { add_fx(b, me, BK_NO_SWITCH, 1, -1, 0, {}, 1061); if (hero_roll(b, p, 50)) expel(b, opp(me)); }
       p.v[2] = 1; p.v[0] = p.hpmax; break;
     case H_ROUND_START:
       p.w[0] = 0; p.w[1] = 0;
@@ -286,9 +287,8 @@ SOULMARK(1061, hooks({H_XDMG, H_ENTER, H_ROUND_START, H_UP, H_BLOCK, H_PINK_IMM,
     case H_BATTLE_END: if (p.w[1]) pct_max(b, me, opp(me), 1, 4); break;
     case H_HIT: {
       if (b.cx.def != me) break;
-      static const i32 HERO[] = {2607, 2873, 3311, 2987, 3291, 3550, 3788, 3404, 3512, 3661, 3888, 4069, 4682, 4677};
-      int pct = 6 * n_dead(b, me); for (i32 id : HERO) if (P(b, opp(me)).id == id) { pct *= 2; break; }
-      if (chance(b, pct)) b.cx.dodge = 1;
+      const int pct = (hero_member(P(b, opp(me)).id) ? 12 : 6) * n_dead(b, me);
+      if (hero_roll(b, p, pct)) b.cx.dodge = 1;
     } break;
     case H_DEFEATED2:
       if (xin_alive(p)) { p.v[0] = 0; p.v[1] = b.turn; p.v[3] = 1; TR("    [%d] 辛随天尊死亡", me); expel(b, opp(me)); }     // 天尊被击败时辛体力归 0，辛死亡并驱逐对手（术语表“辛”，2026-01-10；opus1150573561999523865）
@@ -307,7 +307,7 @@ FX_WHILE(769, H_UP) { if (fx_ok(b) && !any_st(b, opp(me))) dmg_up(b, a[0]); }
 FX_WHILE(1258, H_AFTER) { if (fx_ok(b) && b.cx.dealt > a[0]) count_fx(b, me, 1440, a[1]); }
 FX_USE(905) { if (clear_up(b, me, opp(me))) bind_fx(b, me, 679, a[0]); }
 FX_USE(1040) { kill_fx(b, me, 1040, {a[0], a[1], a[2]}); }
-FX_ON(1040, H_KILL, H_NOT_KILL) { if (h == H_NOT_KILL && inflict(b, me, opp(me), t.a[1], t.a[0]) != INF_OK) boost_all(b, me, t.a[2]); }
+FX_ON(1040, H_KILL, H_NOT_KILL) { if (h == H_NOT_KILL && inflict(b, me, opp(me), t.a[1], t.a[0]) != INF_OK) boost_all(b, me, t.a[2]); }   // 整句以未击败为前提；没掷中、免疫、抵抗、反弹都算未触发（2026-12-28 实战录像，作者 rpid 322062156481）
 FX_ON(4215, H_VALID) { if (b.cx.atk == opp(me) && b.cx.cat == ATTR && !b.cx.invalid) invalid_skill(b); }
 FX_ON(4216, H_POWER) { if (my_atk(b, me)) b.cx.must_crit = 1; }
 FX_ON(4217, H_UP) { if (my_atk(b, me)) { hurt_up(b, 150); use_cnt(b, me, t); } }
@@ -320,7 +320,7 @@ SOULMARK(881, hooks({H_PRIO, H_DROP_TRY, H_POWER, H_USE_END, H_LETHAL, H_BATTLE_
     case H_USE_END:
       if (old_guard_zero(b, me, p.v[0], p.w[0], 1)) p.w[1] = b.turn;
       if (p.hp <= 0 || !my_atk(b, me) || !b.cx.hit) break;
-      if (b.cx.dealt > 280) { pct_max(b, me, opp(me), 1, 3); add_fx(b, me, X_SEAL_ATTR_NEXT, 1, -1, TF_DELAY); }
+      if (b.cx.dealt > 280) { pct_max(b, me, opp(me), 1, 3); add_fx(b, me, X_SEAL_ATTR_NEXT, 1, -1, TF_DELAY); }   // 挂在自己身上，对手换人也管用（2026-12-28 实战两次）
       else if (b.cx.dealt < 280) { drain_pct(b, me, 1, 3); add_fx(b, me, X_CRIT_NEXT, 1, -1, TF_DELAY); }
       break;
     case H_LETHAL:
@@ -342,7 +342,7 @@ FX_ON(4218, H_ROUND_START) { const int k = t.a[0]; del_fx(b, me, t); rand_st(b, 
 FX_USE(456) { if (P(b, opp(me)).hp < a[0]) kill(b, me, opp(me)); }
 FX_USE(901) { if (dispel(b, me, opp(me))) for (int i = 0; i < 6 && i < n; i++) if (a[i] > 0) boost(b, me, i, a[i]); }
 FX_WHILE(422, H_AFTER) { if (fx_ok(b) && b.cx.dealt > 0) fix_dmg(b, me, opp(me), b.cx.dealt * a[0] / 100); }
-void old_regen(B& b, int me) { Pet& p = P(b, me); if (p.sm == 410 && p.w[0] && p.hp > 0) heal_frac(b, me, 1, 3); }
+void old_regen(B& b, int me) { Pet& p = P(b, me); if (p.sm == 410 && p.w[0] && p.hp > 0) heal_frac(b, me, 1, 3); }      // 圣甲·盖亚的续航属于旧魂印，排在所有“回合结束后”之后（节点总表 05[97]；：神羽先补满，再回 1/3）
 SOULMARK(410, hooks({H_ROUND_START, H_HURT, H_USE_END, H_DEATH}), sm_410, 0, hooks({H_HURT, H_USE_END})) {   // p.w：0 出过手 1 死于对手出手流程内 2 本回合受到的属性直接伤害
   switch (h) {
     case H_ROUND_START: p.w[1] = p.w[2] = 0; break;
@@ -526,7 +526,7 @@ FX_USE(2245) { const int k = n_dead(b, me); if (k > 0) { reshield(b, me, 2245, a
 FX_ON(2245, H_SHIELD_LOST) { del_fx(b, me, t); }
 FX_USE(1012) { if (steal_up(b, me, opp(me))) { reshield(b, me, 1012, a[0]); add_fx(b, me, 1012, -1, -1, 0, {}); } }
 FX_ON(1012, H_SHIELD_LOST) { del_fx(b, me, t); }
-FX_WHILE(1679, H_AFTER) { if (fx_ok(b) && b.cx.dealt > a[0] && inflict(b, me, opp(me), a[2], a[1]) != INF_OK) drain_pct(b, me, 1, a[3]);    }
+FX_WHILE(1679, H_AFTER) { if (fx_ok(b) && b.cx.dealt > a[0] && inflict(b, me, opp(me), a[2], a[1]) != INF_OK) drain_pct(b, me, 1, a[3]);   /* 没到伤害门槛时整条不执行（实战 ：打 131、78 都没吸取） */ }
 FX_WHILE(2322, H_PRE, H_BLOCK) {
   if (b.cx.atk != me) return;
   if (h == H_PRE) cure(b, me);
@@ -566,7 +566,7 @@ SOULMARK(1987, hooks({H_APPEAR, H_ROUND_START, H_NEW_END}), sm_1987) {
       if (roll()) { any = true; pp_add_all(b, me, 1); }
       if (roll()) { any = true; pp_sub_all(b, opp(me), 1); }
       if (roll()) { any = true; boost_all(b, me, 1); }
-      if (roll()) { any = true; if (const i32 v = heal(b, me, 200)) fix_dmg(b, me, opp(me), v); }
+      if (roll()) { any = true; if (const i32 v = heal(b, me, 200)) fix_dmg(b, me, opp(me), v); }      // “等量”=实际恢复的量，满体力时没有伤害（实战 ，，；没满时照常 200）
       if (!any) p.v[0] = (i16)std::min(30000, p.v[0] + 20);
     } break;
   }
@@ -592,7 +592,7 @@ FX_USE(1998) { one_scale(b, me, SC_BLUE); }
 FX_USE(1992) { if (sm_is(b, me, 1724) && !scales(b, me) && !white(b, me)) { P(b, me).v[0] = 7; P(b, me).v[1] = 0; P(b, me).v[3] = 1; } }
 FX_USE(1993) {
   turns_fx(b, me, 1993, a[0], {a[1]});
-
+  // 附加真伤结算在“使用技能恢复”（57）之前：真伤引来的消回合会把还没轮到的恢复一起消掉（实战 ，）
   Timed *h = find_fx(b, me, 57), *d = find_fx(b, me, 1993);
   if (h && d && h < d) std::swap(*h, *d);
 }
@@ -603,7 +603,7 @@ FX_USE(1994) {
   if (white(b, me)) { bind_next(b, me, BK_NO_SWITCH, a[2], {}, 1994); bind_next(b, me, X_NO_PRIO, a[2]); }
 }
 FX_ON(4231, H_SPEED) { prio_off(b, opp(me)); }
-FX_USE(1995) {
+FX_USE(1995) {                                                              // 解放＝龙鳞消失，“消失时消除……”照样触发（白鳞见 2026-12-28 实战录像；三色按同一句式）
   if (!sm_is(b, me, 1724)) return;
   Pet& p = P(b, me); const int o = opp(me), m = p.w[0] > 0 ? 7 : p.v[0];
   if (m & SC_RED) dispel(b, me, o);
@@ -729,7 +729,7 @@ FX_ON(4235, H_PRIO, H_PRE, H_UP, H_AFTER) {                                 // �
 }
 FX_USE(1788) {
   if (inflict(b, me, opp(me), a[1], a[0]) == INF_OK) return;
-  const int v = frac(b, me, a[2], 100); pct_dmg(b, me, opp(me), v); if (b.pk.immune || b.pk.barred) true_dmg(b, me, opp(me), v);
+  const int v = frac(b, me, a[2], 100); pct_dmg(b, me, opp(me), v); if (b.pk.immune || b.pk.barred) true_dmg(b, me, opp(me), v);      // 自己臣服、打不出百分比伤害时同样转为真实伤害（：都是 301）
 }
 // w: 0 对手上次技能类型+1 1 战斗阶段结束时获得尘 2 本回合尘增伤 3 回合状态(1 高于半血 2 低于半血) 4 限制后回血
 FX_USE(2439) { dust_gain(b, me); }
@@ -740,9 +740,9 @@ SOULMARK(2079, hooks({H_APPEAR, H_ROUND_START, H_PRIO, H_PRE, H_ONHIT, H_UP, H_C
     // 属性第五转化为本系攻击时（奥菲压轴、星赐/星哲）按转化后的系别算（rpid 297416668177、297622060305）
     const bool conv = (q.sm == 1940 && q.v[4]) || (has_eff(s, 2210) && has_st(b, own, S_XINGCI) != has_st(b, own, S_XINGZHE));
     if (s->cat == ATTR && !conv) return 0.f;
-    const int ty = conv ? q.type : q.sm == 2059 && q.w[2] ? tix(q.w[2] == 1 ? TY_LIGHT : TY_CHAOS) : s->type;
-    float e = type_mul(ty, P(b, foe).type);
-    if (e > 0) e = best_type_eff(b, own, ty, e);
+    const int ty = conv ? q.type : q.sm == 2059 && q.w[2] ? tix(q.w[2] == 1 ? TY_LIGHT : TY_CHAOS) : s->type;   // 妙时天女两态下攻击整体换系，第五也跟着换（2026-12-28 实战：同系的第四、第五按 1/2 锁）
+    float e = type_mul(ty, P(b, foe).type);                                       // 精灵王式第五“微弱变普通”（760）只改它自己打出的那一下，比的时候按原系数（ 第 1 局第 14、17、19、20 步：都锁 1/4）
+    if (e > 0) e = best_type_eff(b, own, ty, e);                                 // 对手正在按“最优系别”攻击时，它的第五也按最优系别算（ 第 4 局第 21 步）
     return e;
   };
   auto lock = [&](float eff, i32 dmg, bool typed) -> i32 {                    // 锁伤：返回封顶后的伤害；锁到 1/4 时回血，红伤早于扣血，属性直接伤害晚于扣血（rpid 295998677409）
@@ -778,3 +778,16 @@ SOULMARK(2079, hooks({H_APPEAR, H_ROUND_START, H_PRIO, H_PRE, H_ONHIT, H_UP, H_C
   }
 }
 }  // namespace seer
+
+// ═════════════════ 圣地卡修斯 ═════════════════
+namespace seer {
+// 此前走中文条目解释器，“护盾消失时……同时使对手随机2个技能PP归零”被拆成无条件执行（实战 我方 PP 被清而对方护盾完好）
+SOULMARK(870, hooks({H_APPEAR, H_PRIO, H_ST_TRY, H_SHIELD_LOST}), sm_870) {
+  switch (h) {
+    case H_APPEAR: add_shield(b, me, p.hpmax / 2); break;
+    case H_PRIO: if (has_shield(b, me)) if (const SkillDef* s = chosen(b, me); s && s->cat != ATTR) b.prio[me]++; break;
+    case H_ST_TRY: if (b.st.tgt == me && b.turn == b.s[me].in_turn) b.st.immune = 1; break;   // 登场当回合免疫异常
+    case H_SHIELD_LOST: dispel(b, me, opp(me)); clear_up(b, me, opp(me)); pp_zero_rand(b, me, opp(me), 2); break;
+  }
+}
+}

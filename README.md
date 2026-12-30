@@ -1,6 +1,6 @@
 # OpenSeer
 
-> **维护说明**　本仓库为一次性发布，预计不会持续适配后续游戏更新。模拟结果以本仓库收录的规则和数据版本为准。
+> 模拟结果以对应发布版本收录的规则和数据为准。
 
 [下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.1/OpenSeer-3432357920.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.0.1) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
 
@@ -8,7 +8,7 @@ OpenSeer 提供赛尔号 6v6 对战模拟器、禁选与对战策略模型，以
 
 | 组件 | 内容 |
 | --- | --- |
-| [引擎 1.3.16](docs/engine.md) | C++20 内核、NumPy 批量环境、规则测试和两个最小训练示例 |
+| [引擎 1.3.24](docs/engine.md) | C++20 内核、NumPy 批量环境、规则测试和两个最小训练示例 |
 | [单局策略查询](docs/decision.md) | 通过 Python 或逐行 JSON 输入精灵名称或编号、动作和回合结果，获取中文建议与动作概率 |
 | [训练代码](docs/training.md) | PyTorch、PPO、历史对手池和断点续训，支持 CPU 小规模验证、单卡和单机多卡 |
 | [模型卡](MODEL_CARD.md) | 选人和对战网络共 1,362 万个导出参数，FP32，权重与源码分开发行 |
@@ -42,7 +42,7 @@ python -m pip install -r requirements.txt
 python -m training.policy eval OpenSeer-3432357920.npz --pairs 16
 ```
 
-单局查询运行 `python -m training.decision OpenSeer-3432357920.npz`，每行输入一个 JSON 对象。可直接使用[示例请求](docs/decision.md)。查询和评测均无需生成训练队伍库。
+单局查询运行 `python -m training.decision OpenSeer-3432357920.npz`，每行输入一个 JSON 对象。加上 `--rollout` 可对候选动作做短推演。查询和评测均无需生成训练队伍库。[请求示例与参数](docs/decision.md)
 
 v1.0.1 使用主线累计 3,432,357,920 步的推理权重。在模拟器中对属性规则脚本打了 192 局，176 胜 4 平 12 负。这个脚本参与过训练。评分方法、局限及校验值见[模型卡](MODEL_CARD.md)。
 

@@ -1,5 +1,5 @@
 // 第3批 A：星光·艾欧丽娅、终末大天使、原始黑洞·尤纳斯、无限·欧根尼克、龙琰、无为觉者、帝皇之御、格劳恩斯、
-
+// 修罗铠甲、枫眠、克雷弗德、尤莉米特。近似和未做到的内容见 docs/近似/a3.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -113,12 +113,12 @@ void drehmer(B& b, int me, Pet& p) {
   } else { TR("    [%d] 德莱赫默·激鸣雷封", me); inflict(b, me, o, S_PARA); add_shield(b, me, 300); }
 }
 
-// ───── 尤莉米特 ─────  p.v: 0 群辉消耗时记录的伤害 1 群芳层数；p.w: 0 本次在场闪避成功次数 1 攻击增伤层 2 固百增伤层 3 上回合是否受到攻击伤害 4 是否有群辉加护
+// ───── 尤莉米特 ─────  p.v: 0 群辉消耗时记录的伤害 1 群芳层数；p.w: 0 本次在场闪避成功次数 1 攻击增伤层 2 固百增伤层 3 上回合是否受到攻击伤害 4 是否有群辉加护 5 当次致死的攻击伤害
 inline int bloom_layers(B& b, int me) { return sm_is(b, me, 2080) ? P(b, me).v[1] : 0; }
 }  // namespace
 
 // 阵亡的那只本身还没计入存活数，判“己方最后一只”时补回来
-
+// 这次阵亡才刚挂上的“落败”管不到这次击败：对手的击败类效果照样触发（ 第 1 局第 2 步，图标 860）
 bool duel_mute(B& b, int me) { const Timed* t = find_fx(b, me, X_LOSE); return t && t->a[0] != b.turn + 1 && n_alive(b, me) + P(b, me).dead > 1; }
 
 // ═════════════════ 积木 ═════════════════
@@ -259,7 +259,7 @@ FX_ON(855, H_HURT, H_LETHAL) {
   if ((kind != K_ATK && kind != K_TYPED) || (le && (b.le.keep || b.le.virt))) return;
   use_cnt(b, me, t); true_dmg(b, me, opp(me), amt * pct / 100);
 }
-void zero_reflect(B& b, int me, i32 amt) {
+void zero_reflect(B& b, int me, i32 amt) {                                            // 伤害前效果已把体力打到 0，攻击伤害照样打出、照样反馈（ 第 1 局第 43 步：435 反馈 870）
   if (Timed* t = find_fx(b, me, 855)) { const int pct = t->a[0]; use_cnt(b, me, *t); true_dmg(b, me, opp(me), amt * pct / 100); }
 }
 FX_USE(1793) { count_fx(b, me, 1793, a[0], {a[1]}); }
@@ -288,7 +288,7 @@ FX_USE(1139) {
 }
 FX_USE(2253) { typed_dmg(b, me, opp(me), std::abs(P(b, me).hp - P(b, opp(me)).hp) * a[0] / 100, tix(a[1])); }
 FX_USE(2254) {
-  const int cut = P(b, me).hpmax * a[0] / 100, k = cut / std::max<int>(1, a[1]) * a[2];
+  const int cut = P(b, me).hpmax * a[0] / 100, k = cut / std::max<int>(1, a[1]) * a[2];      // 减的是体力上限，当前体力不扣，只会被新上限压住（ 第 4 局第 36 步：1153→1038）
   if (k <= 0) return;
   add_hpmax(b, me, -cut);
   Timed* t = find_fx(b, me, X_VOID_UP);
@@ -444,7 +444,7 @@ SOULMARK(1862, hooks({H_GAME_START, H_MASK, H_PRE, H_POWER, H_DMG_PRE, H_USE_END
       break;
     case H_BATTLE_END: if (!b.s[me].acted) wuwei(b, me); break;
     case H_KILL2:
-      p.v[2] = p.w[3];
+      p.v[2] = p.w[3];                                                    // 先重置、再算“使用后触发”的这一层（ 0PP 击杀，第 76 步第五已不看属性）
       for (int i = 0; i < b.s[opp(me)].n; i++) if (b.s[opp(me)].pet[i].dead) vanish(b, opp(me), i);
       break;
   }
@@ -643,8 +643,12 @@ FX_USE(1708) { const Side& s = b.s[me]; if (!s.atk_taken && !s.pink_taken && !s.
 FX_USE(1090) { kill_fx(b, me, 1090, {a[0]}); }
 FX_ON(1090, H_KILL2) { add_fx(b, me, X_NULL_ATK, t.a[0], -1, TF_ROUND | TF_SIDE); }
 
-SOULMARK(2080, hooks({H_ENTER, H_HIT, H_AFTER, H_USE_END, H_UP, H_PINK_OUT, H_DEFEATED}), sm_2080, hooks({H_ENTER})) {
+SOULMARK(2080, hooks({H_ENTER, H_HIT, H_AFTER, H_USE_END, H_UP, H_PINK_OUT, H_LETHAL, H_DEFEATED}), sm_2080, hooks({H_ENTER})) {
   const int o = opp(me);
+  const auto fade = [&](i32 dmg) {                     // 被攻击技能命中后失去群辉加护：对手下回合先制效果失效、不能主动切换。两个都绑对手，自己倒下也照样生效；官方只写锁切换“以回合类效果形式”
+    p.w[4] = 0; p.v[0] = (i16)std::min<i32>(30000, dmg);
+    plain(bind_next(b, me, X_NO_PRIO, 1)); bind_next(b, me, BK_NO_SWITCH, 1, {}, 2080);
+  };
   if (&p != &P(b, me)) {                              // 场下：己方其他精灵首次出战时获得群芳加护
     if (h == H_ENTER && P(b, me).enters == 1 && p.v[1] < 5) p.v[1]++;
     return;
@@ -653,14 +657,12 @@ SOULMARK(2080, hooks({H_ENTER, H_HIT, H_AFTER, H_USE_END, H_UP, H_PINK_OUT, H_DE
     case H_ENTER: p.w[4] = 1; break;
     case H_HIT: if (p.w[4] && b.cx.atk == o && has_round_fx(b, o)) b.cx.dodge = 1; break;
     case H_AFTER: {
+      p.w[5] = 0;                                      // 挨了致死伤害但没倒下
       if (p.w[4] && b.cx.atk == o && b.cx.hit) {
         const SkillDef* s = b.cx.sk; const Pet& q = P(b, o); int k = 0;
         for (int i = 0; i < 5; i++) k += q.sk[i] && SK[q.sk[i]].cat != s->cat;
         if (k) heal(b, me, 120 * k);
-        if (b.cx.cat != ATTR) {                       // 被攻击技能命中后消耗群辉加护
-          p.w[4] = 0; p.v[0] = (i16)std::min<i32>(30000, b.cx.dealt);
-          plain(bind_next(b, me, X_NO_PRIO, 1)); next_fx(b, me, BK_NO_SWITCH, 1, {}, 2080);     // 群辉加护：官方只写锁切换“以回合类效果形式”
-        }
+        if (b.cx.cat != ATTR) fade(b.cx.dealt);
       }
       if (p.v[1] > 0 && P(b, me).hp > 0 && P(b, o).hp > 0) {
         const int h0 = P(b, o).hp, h1 = P(b, me).hp;
@@ -675,7 +677,10 @@ SOULMARK(2080, hooks({H_ENTER, H_HIT, H_AFTER, H_USE_END, H_UP, H_PINK_OUT, H_DE
       break;
     case H_UP: if (my_atk(b, me)) b.cx.up += 20 * p.w[1]; break;
     case H_PINK_OUT: b.pk.amt += b.pk.amt * 20 * p.w[2] / 100; break;
+    case H_LETHAL: if (p.w[4] && b.le.kind == K_ATK && b.le.src == o) p.w[5] = (i16)std::min<i32>(30000, b.le.amt); break;
     case H_DEFEATED: {
+      if (p.w[4] && p.w[5]) fade(p.w[5]);              // 这一击直接打倒也算（：1465 → 图标 3873、829，下一只的 3874 = 1465×20%×4 层 = 1172）
+      p.w[5] = 0;
       const int n = p.v[1]; if (!n) break;
       Side& s = b.s[me];
       for (int i = 0; i < s.n; i++) if (i != s.act && alive(s.pet[i])) {      // 场下回 PP：没有公共操作

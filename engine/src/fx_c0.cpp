@@ -1,4 +1,4 @@
-
+// 第 73～120 名里被多只精灵共用的效果。编号段 4307～4319。时点依据 docs/机制/节点总表.tsv。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -38,9 +38,9 @@ FX_USE(1688) {
 FX_USE(1294) {
   const int o = opp(me); bool ok = false;
   for (int s : {me, o}) { ok |= clear_up(b, me, s) > 0; ok |= clear_down(b, s) > 0; if (b.s[s].shield > 0) { clear_shield(b, s); ok = true; } }
-  if (!ok) return;
+  if (!ok) return;                                                                                    // 什么都没消到：不附加也不吸取（实战 ）
   rand_st(b, me, 2);
-  if (!P(b, o).stmask) add_fx(b, me, 1294, 1, -1, 0);
+  if (!P(b, o).stmask) add_fx(b, me, 1294, 1, -1, 0);                                                // “未触发”＝消到了，但附加之后对手身上没有异常（opus1005888594927157250；）；荣光之裁不影响
 }
 FX_ON(1294, H_POST) { if (P(b, opp(me)).hp > 0) drain_pct(b, me, 1, 3); }                            // 05[18]
 
@@ -76,7 +76,7 @@ FX_USE(2031) {                                                                  
 // ───── 先制、无视、威力、增伤 ─────
 FX_WHILE(1860, H_PRIO, H_PRE) { if (has_up(b, me)) return; if (h == H_PRIO) b.prio[me] += 1; else if (b.cx.atk == me) b.cx.must_hit = 1; }
 FX_WHILE(195, H_PRE) { if (b.cx.atk == me) b.ign_up[opp(me)] |= 1 << DEF | 1 << SPD; }
-FX_WHILE(1863, H_POWER) { if (b.cx.atk != me) return; int k = 0; for (int i = 0; i < 5; i++) k += P(b, me).sk[i] && P(b, me).pp[i] < P(b, me).ppmax[i]; b.cx.hits = (i8)std::min(100, a[0] + a[1] * k); }
+FX_WHILE(1863, H_POWER) { if (b.cx.atk != me) return; int k = 0; for (int i = 0; i < 5; i++) k += P(b, me).sk[i] && P(b, me).pp[i] < P(b, me).ppmax[i]; b.cx.varied = 1; b.cx.hits = (i16)std::min(100, a[0] + a[1] * k); }
 FX_WHILE(1103, H_UP) { if (my_atk(b, me) && fx_ok(b) && has_up(b, opp(me))) dmg_up(b, a[0]); }
 FX_WHILE(2073, H_UP) { if (my_atk(b, me) && fx_ok(b)) b.cx.up += a[0] * __builtin_popcountll(P(b, opp(me)).stmask); }
 FX_USE(920) { kill_fx(b, me, 920, {a[0]}); }

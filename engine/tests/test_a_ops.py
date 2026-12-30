@@ -1,4 +1,4 @@
-"""engine 1.2.1：按作者回答第 1 批第 3 份逐条核对。"""
+"""engine 1.2.1：按作者回答第 1 批第 3 份逐条核对（docs/复核/a_ops.md）。"""
 from seer_env import Battle, custom_skill, spec
 
 ST = (1000, 300, 200, 300, 200, 300)

@@ -1,4 +1,4 @@
-
+// 第 3 组（j3）27 只精灵的魂印和技能效果。依据不足、内核缺口记在 docs/近似/j3.md
 #include "fx_g.h"
 namespace seer {
 namespace {
@@ -128,7 +128,7 @@ FX_USE(1462) { turns_fx(b, me, 1462, a[0], {a[1]}); }
 FX_ON(1462, H_DMG_PRE) { if (b.cx.atk == me) fix_dmg(b, me, opp(me), has_up(b, me) ? t.a[0] : t.a[0] * 2); }
 FX_WHILE(1577, H_POWER) {                                   // 参数：1、最少、最多、PP 阈值、低 PP 时的上限
   if (b.cx.atk != me || b.cx.slot < 0 || n < 5) return;
-  b.cx.hits = (i8)rnd(b, a[1], P(b, me).pp[b.cx.slot] < a[3] ? a[4] : a[2]);
+  b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[1], P(b, me).pp[b.cx.slot] < a[3] ? a[4] : a[2]);
 }
 
 // ═════════ 4001 无上·万魔天尊 ═════════

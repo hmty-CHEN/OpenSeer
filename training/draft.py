@@ -120,18 +120,34 @@ class Draft(nn.Module):
         return logit.masked_fill(~free, -1e9).log_softmax(-1), self.value(z[:, 0]).float()[..., 0]
 
     @torch.no_grad()
-    def roll(self, own, foe, act, lost, steps, noise):
+    def roll(self, own, foe, act, lost, steps, noise, focused=False):
         """按概率依次选，就地写进 act，返回各步的对数概率 [S,9]。noise [S,9,12] 是 Gumbel 噪声。"""
-        enc, out = self.encode(own, foe), torch.zeros(len(own), STEPS, device=own.device)
+        return self.roll_encoded(self.encode(own, foe), act, lost, steps, noise, focused)
+
+    @torch.no_grad()
+    def roll_encoded(self, enc, act, lost, steps, noise, focused):
+        out = torch.zeros(len(act), STEPS, device=act.device)
         for t in steps:
-            lp = self.decide(enc, act, lost, torch.full((len(own),), t, device=own.device))[0]
+            lp = self.decide(enc, act, lost, torch.full((len(act),), t, device=act.device))[0]
+            if focused:
+                lp = continuation_logits(lp)
             a = (lp + noise[:, t]).argmax(1, keepdim=True)
             act[:, t : t + 1] = a
             out[:, t : t + 1] = lp.gather(1, a)
         return out
 
 
-def play(lib, rows, who, rng, specs=None):
+def continuation_logits(lp, value=None):
+    """收窄动作采样分布。截断到最高概率的 1/3，再平方抽样。战斗胜率 ≥90% 时取首选。"""
+    keep = lp >= lp.amax(1, keepdim=True) - 1.0986122886681098
+    if value is not None:
+        top = torch.arange(lp.shape[1], device=lp.device) == lp.argmax(1, keepdim=True)
+        keep = torch.where(value.float().softmax(1)[:, :1] >= .9, top, keep)
+    return (2 * lp).masked_fill(~keep, -1e9)
+
+
+@torch.no_grad()
+def play(lib, rows, who, rng, specs=None, focused=False):
     """走完 K 局的禁用和出战顺序。rows [K,2] 是双方在队伍库里的行；who[k][s] 是那一方用的选人网络，None 为旧规则。specs [2K,12,36] 给出时代替队伍库里的配装（临时换进少见精灵）。
     返回 (每局双方的名单, 每局双方的学习样本，旧规则选的为 None)。"""
     me = np.asarray(rows).reshape(-1)
@@ -148,13 +164,17 @@ def play(lib, rows, who, rng, specs=None):
         groups.setdefault(id(x), (x, []))[1].append(i)
     groups = [(x, np.array(i)) for x, i in groups.values()]
 
+    # 背包在禁用和出战两个阶段完全相同，复用同一次编码、同一组噪声。
+    encoded = {}
     def phase(steps):
         for net, i in groups:
             if net is None:
                 continue
             put = lambda a: torch.from_numpy(a[i]).to(net.mark.device)
-            a = put(act)
-            lp = net.roll(put(own), put(foe), a, put(lost), steps, put(noise)).cpu().numpy()
+            if steps[0] == 0:
+                encoded[id(net)] = net.encode(put(own), put(foe)), put(act), put(noise)
+            enc, a, g = encoded[id(net)]
+            lp = net.roll_encoded(enc, a, put(lost), steps, g, focused).cpu().numpy()
             act[i], logp[i, steps[0] : steps[-1] + 1] = a.cpu().numpy(), lp[:, steps[0] : steps[-1] + 1]
 
     phase(range(BANS))
@@ -258,14 +278,24 @@ class Drafter:
         return [torch.cat(x) for x in zip(*out)]
 
     def update(self, steps=0):
-        if dist.reduce((len(self.bag),), "min")[0] * dist.PER < D["least"]:
+        give = self.give(steps)
+        if give is None:
+            return None
+        parts = dist.hand(give)
+        return dist.tell(self.learn(self.join(parts)) if parts else None)
+
+    def join(self, parts):
+        return {k: torch.cat([p[k] for p in parts]).to(self.dev) for k in parts[0]}
+
+    def give(self, steps=0):
+        """样本攒够就交出来，不够返回 None。各进程结论一致；只管学习的进程没有样本，返回空字典。"""
+        if dist.reduce((len(self.bag) if dist.ACTS else 1e9,), "min")[0] * (len(dist.ACTORS) // dist.CARDS) < D["least"]:
             return None
         if self.began is None:
             self.began = steps
         self.updates += 1
-        parts = dist.hand({k: torch.stack([x[k] for x in self.bag]) for k in self.bag[0]})
-        self.bag = []
-        return dist.tell(self.learn({k: torch.cat([p[k] for p in parts]).to(self.dev) for k in parts[0]}) if parts else None)
+        bag, self.bag = self.bag, []
+        return {k: torch.stack([x[k] for x in bag]) for k in bag[0]} if bag else {}
 
     def learn(self, b):
         n = len(b["act"])

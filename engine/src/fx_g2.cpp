@@ -1,4 +1,4 @@
-
+// 可学普通技能用到的效果，编号 700 以上。时点依据 docs/机制/节点总表.tsv，注释里的 03[..] 为原表行号
 #include "fx_g.h"
 namespace seer {
 static void stages(B& b, int me, int tgt, const i16* v) { for (int i = 0; i < 6; i++) if (v[i] > 0) boost(b, tgt, i, v[i]); else if (v[i] < 0) drop(b, me, tgt, i, -v[i]); }
@@ -20,7 +20,7 @@ FX_WHILE(810, H_POWER) { b.cx.power = (i16)std::max(1, b.cx.power - a[0] * used_
 FX_WHILE(1444, H_POWER) { b.cx.power = (i16)(240 - 100 * P(b, me).hp / std::max<int>(1, P(b, me).hpmax)); }  // 240-100×体力比例（cv15673259）
 FX_WHILE(1538, H_POWER) { const Pet& q = P(b, opp(me)); b.cx.atk_val = std::max<int>(q.st[ATK], q.st[SPA]); }   // 面板值，不受能力等级影响（rpid 296599713585）
 FX_WHILE(1652, H_POWER) { b.cx.varied = 1; const Pet& p = P(b, me); b.cx.power = (i16)(b.cx.power + a[1] * ((p.hpmax - p.hp) * 100 / std::max<int>(1, p.hpmax) / std::max<int>(1, a[0]))); }
-FX_WHILE(1685, H_POWER) { b.cx.hits = (i8)rnd(b, a[0], any_st(b, opp(me)) ? a[2] : a[1]); }
+FX_WHILE(1685, H_POWER) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], any_st(b, opp(me)) ? a[2] : a[1]); }
 FX_WHILE(1315, H_POWER) { b.cx.crit_add += a[0]; }
 FX_WHILE(1429, H_POWER) { if (chance(b, 50)) b.cx.must_crit = 1; }
 FX_USE(1429) { if (!b.cx.crit) inflict(b, me, opp(me), a[1], a[0]); }

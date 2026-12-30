@@ -1,4 +1,4 @@
-"""待办里的文案歧义。"""
+"""待办里的文案歧义。测试只验证所选读法，依据与置信度见 docs/判定复核.md。"""
 from seer_env import Battle, custom_skill, spec
 from test_g1 import FAST, SLOW, N, HIT, NOP, D, mk
 

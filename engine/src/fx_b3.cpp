@@ -1,5 +1,5 @@
 // 第3批 B：杰特洛、星光·鲁斯王、上古魔尊·库贝萨、赤胆游龙·赵云、闪光皮神、灵巢之主·索杰德尔、环·源、乌拉诺斯、
-
+// 琉梦、梦天睡神·修普诺斯、不灭战魂·盖亚、霞冠·星礼。近似和未做到的内容见 docs/近似/b3.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -78,9 +78,8 @@ void buwu_add(B& b, int side, int d) {
 }
 
 // ───── 乌拉诺斯 血契/血盾 ─────
-constexpr int URA_SPEED = 136;                               // 乌拉诺斯种族速度
-void grant_king(B& b, int me, int bits) {
-  if (bits & 1) add_fx(b, me, X_XUEQI, 3, -1, 0, {b.turn});
+void grant_king(B& b, int me, int bits, int speed = 0) {
+  if (bits & 1) add_fx(b, me, X_XUEQI, 3, -1, 0, {b.turn, speed * 70 / 100});
   if (bits & 2) add_fx(b, me, X_XUEDUN, -1, -1, 0, {b.turn, (i16)rnd(b, 25, 50)});
 }
 }  // namespace
@@ -102,7 +101,7 @@ FX_USE(1747) { if (dispel(b, me, opp(me))) count_fx(b, me, E_IMM_ST_N, a[0]); }
 FX_USE(99) { inflict(b, me, opp(me), S_CONFUSE, a[0]); }
 FX_USE(1140) { react_fx(b, me, 1140, a[0], {a[1]}); }
 FX_ON(1140, H_PRE) { if (foe_atk(b, me)) inflict(b, me, opp(me), t.a[0]); }
-
+// “若对手使用属性技能则……”是挂在对手在场精灵身上的回合类效果（2505 增益列表 721）：施加者换下仍在，对手换下或被消回合类效果才没有；触发一次即移除
 FX_USE(1717) { bind_fx(b, me, 1717, a[0], {a[1], a[2]}); }
 FX_ON(1717, H_AFTER) { if (b.cx.atk == opp(me) && b.cx.cat == ATTR) { const int n = t.a[0], v = t.a[1]; del_fx(b, me, t); add_fx(b, opp(me), X_FLAT_FOE, n, -1, TF_DELAY, {v}); } }
 FX_USE(1284) { if (acted_first(b, me)) react_fx(b, me, E_SEAL_ATTR_T, a[0]); }
@@ -117,7 +116,7 @@ SOULMARK(1905, hooks({H_ROUND_START, H_PRIO, H_UP, H_CUT, H_BATTLE_END}), sm_190
   switch (h) {
     case H_ROUND_START: {
       const Pet& q = P(b, o); int fail = 0;
-      const auto v = [&](int i, int k) { return panel_val(b, i, k); };
+      const auto v = [&](int i, int k) { return panel_val(b, i, k); };      // 比的是面板值：不算能力等级，体力按上限（实战 41 个回合逐一核对，含等级的读法有 20 多个对不上）
       const bool c1 = p.hpmax + v(me, SPEED) < q.hpmax + v(o, SPEED);
       if (!c1 || !(drop(b, me, o, SPEED, 1) + drop(b, me, o, ACC, 1))) fail++;
       const bool c2 = v(me, ATK) + v(me, SPA) < v(o, ATK) + v(o, SPA);
@@ -125,11 +124,11 @@ SOULMARK(1905, hooks({H_ROUND_START, H_PRIO, H_UP, H_CUT, H_BATTLE_END}), sm_190
       const bool c3 = v(me, DEF) + v(me, SPD) < v(o, DEF) + v(o, SPD);
       if (!c3 || !(drop(b, me, o, DEF, 1) + drop(b, me, o, SPD, 1))) fail++;
       p.w[0] = (i16)fail; p.w[1] = b.turn;
-      if (fail >= 3) { dispel(b, me, o); if (b.s[o].in_turn != b.turn) for (int i = 0; i < 5; i++)      { const int d = pp_sub(b, o, i, 1); if (d) pp_add(b, me, i, d); } }
+      if (fail >= 3) { dispel(b, me, o); if (b.s[o].in_turn != b.turn) for (int i = 0; i < 5; i++)     /* 对手这回合刚换上来时没有吸到 PP：、 */ { const int d = pp_sub(b, o, i, 1); if (d) pp_add(b, me, i, d); } }
     } break;
     case H_PRIO: if (p.w[1] == b.turn && p.w[0] >= 2) b.prio[me] += p.w[0]; break;
     case H_UP: if (my_atk(b, me) && restrains(b, o, me)) b.cx.dmg = (i32)(b.cx.dmg * std::min(2.f, type_mul(P(b, o).type, p.type))); break;
-    case H_CUT: if (foe_atk(b, me) && restrains(b, me, o)) dmg_div(b, std::min(2.f, type_mul(p.type, P(b, o).type))); break;
+    case H_CUT: if (foe_atk(b, me) && restrains(b, me, o)) dmg_div(b, std::min(2.f, type_mul(p.type, P(b, o).type))); break;   // “伤害除以 m”不被“无视伤害减少”无视
     case H_BATTLE_END: if (p.w[1] == b.turn) for (int i = 0; i < p.w[0]; i++) heal_frac(b, me, 1, 5); break;
   }
 }
@@ -142,7 +141,7 @@ FX_USE(1897) {
 }
 FX_USE(1166) { if (clear_down(b, me)) next_fx(b, me, BK_PRIO, a[0], {a[1]}, 1166); }
 FX_USE(937) { if (inflict(b, me, opp(me), a[1], a[0]) != INF_OK) bind_next(b, me, BK_FOE_PRIO, a[2], {a[3]}, 937); }
-FX_WHILE(1172, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)rnd(b, a[1], a[2]); }
+FX_WHILE(1172, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[1], a[2]); } }
 FX_USE(1172) {                                                             // a[3]=概率，a[4..9]=六项提升量
   const int hits = b.cx.hits;
   for (int k = 0; k < hits; k++) if (chance(b, a[3])) for (int i = 0; i < 6 && 4 + i < n; i++) if (a[4 + i]) boost(b, me, i, a[4 + i]);
@@ -497,13 +496,13 @@ FX_ON(4726, H_ENTER) { const int den = t.a[0]; del_fx(b, me, t); add_hpmax(b, me
 FX_USE(1399) { if (dispel(b, me, opp(me)) && inflict(b, me, opp(me), a[0]) != INF_OK) count_fx(b, me, E_IMM_ST_N, a[1]); }
 FX_USE(869) { pct_dmg(b, me, opp(me), panel_val(b, me, SPEED) * used_pct(b, me, a[0], a[1], a[2]) / 100); }
 
-FX_ON(4723, H_ENTER) { const int bits = t.a[0]; del_fx(b, me, t); grant_king(b, me, bits); }
+FX_ON(4723, H_ENTER) { const int bits = t.a[0], speed = t.a[1]; del_fx(b, me, t); grant_king(b, me, bits, speed); }
 FX_ON(4724, H_ST_TRY, H_PRIO, H_AFTER) {                                   // 神王血契
   if (h == H_ST_TRY) { if (b.turn == t.a[0]) b.st.immune = 1; return; }
   if (h == H_PRIO) { const SkillDef* s = chosen(b, me); if (s && s->cat != ATTR) b.prio[me] += 2; return; }
   if (b.cx.atk != me) return;
-  if (b.cx.cat != ATTR) pct_dmg(b, me, opp(me), URA_SPEED * 70 / 100);
-  else { pp_zero_rand(b, me, opp(me), 1); heal(b, me, URA_SPEED * 70 / 100); }
+  if (b.cx.cat != ATTR) pct_dmg(b, me, opp(me), t.a[1]);
+  else { pp_zero_rand(b, me, opp(me), 1); heal(b, me, t.a[1]); }
 }
 FX_ON(4725, H_DOWN) { if (foe_atk(b, me) && b.turn == t.a[0]) b.cx.down += t.a[1]; }
 
@@ -518,7 +517,8 @@ SOULMARK(1357, hooks({H_ROUND_START, H_AFTER, H_BATTLE_END, H_PRIO, H_LEAVE, H_E
     case H_LEAVE: {
       const bool died = p.hp <= 0 || p.dead;
       const bool active = voluntary(b, me);
-      if (died || (active && !bench_ally(b, me))) add_fx(b, me, X_PEND, -1, -1, TF_SIDE, {died ? 3 : 1});
+      // 术语 118、魂印 1357：取下场的乌拉诺斯本身的基础速度值，不含能力等级。
+      if (died || (active && !bench_ally(b, me))) add_fx(b, me, X_PEND, -1, -1, TF_SIDE, {died ? 3 : 1, panel_val(b, me, SPEED)});
     } break;
     case H_ENTER: if (voluntary(b, me)) grant_king(b, me, 2); break;
   }
@@ -562,7 +562,7 @@ FX_USE(2305) {
   else if (f->a[2] == 2 && sm_is(b, me, 1972)) P(b, me).v[6] = 10;
 }
 FX_USE(1756) { const int o = opp(me); const bool had = has_round_fx(b, o); b.cx.v[2] = dispel(b, me, o) > 0 ? 1 : had ? 2 : 0; }
-FX_WHILE(1756, H_AFTER) { if (fx_ok(b) && b.cx.v[2] && !(b.cx.v[2] == 1 && inflict(b, me, opp(me), a[1], a[0]) == INF_OK)) seal_attr(b, opp(me), a[2]); }
+FX_WHILE(1756, H_AFTER) { if (fx_ok(b) && b.cx.v[2] && !(b.cx.v[2] == 1 && inflict(b, me, opp(me), a[1], a[0]) == INF_OK)) seal_attr(b, opp(me), a[2]); }   // 睡眠放在伤害后。封属性只在“消掉了但没睡着”或“有回合类却消不掉”时有；对手本来就没有回合类时什么都不给（2026-12-28 实战两次）
 FX_ON(4728, H_TURN_END, H_DOWN, H_PINK_IN, H_ST_IN, H_ST_REFL, H_LETHAL, H_DEATH) {   // 希望之花/希望
   switch (h) {
     case H_TURN_END:
@@ -671,7 +671,7 @@ SOULMARK(2147, hooks({H_ROUND_START, H_PRIO, H_PRE, H_AFTER, H_DOWN, H_BLOCK, H_
   if (!on) return;
   const bool foe_wudao = buwu(b, o) > 0 || (P(b, o).sm == 1967 && P(b, o).v[0] != 3);
   switch (h) {
-    case H_LEAVE: p.v[0] = 0; break;
+    case H_LEAVE: p.v[0] = 0; break;                                        // 胜之道换下就没了（、的印记 204）
     case H_ROUND_START:
       if (any_st(b, me)) p.w[1] = b.turn + 1; else p.w[2] = b.turn + 1;
       if (foe_wudao || p.v[0]) { p.v[0] = 1; buwu_add(b, o, -1); }

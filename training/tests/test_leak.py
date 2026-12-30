@@ -1,5 +1,5 @@
 """泄漏对照：局面里只改对手的隐藏项（面板、绝对体力、没亮过的技能与 PP、没登场的精灵、背包里没出战的精灵王数量），我方网络输入必须逐位相同。
-对手一方轮换覆盖 1.1.0 榜单里新补的全部精灵。用法：python -m training.tests.test_leak [队伍库.pt] [种子]（队伍库给了就让我方从库里抽）。"""
+对手一方轮换覆盖 1.2.0 以后补齐专属效果的精灵。用法：python -m training.tests.test_leak [队伍库.pt] [种子]（提供队伍库时让我方从库里抽）。"""
 
 import copy
 import ctypes as C
@@ -18,7 +18,8 @@ HERE = Path(__file__).resolve().parent
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else 7
 rng = np.random.default_rng(seed)
 NEW = [int(x) for x in se.pet_table()[181:, 0] if not se.PETS[int(x)].get("tail")]  # 精灵表按版本追加，前 181 行是 1.1.0 的
-assert len(set(NEW)) == 81, len(set(NEW))
+upgraded = set(json.loads((HERE.parent / "data/tier.json").read_text())["新增"])
+assert set(NEW) == upgraded | {3809, 4459, 4756}
 NEW = sorted(set(NEW))
 
 # 不给模型看的魂印计数：下标要指到真正的隐藏量（绝对体力及由它推出的数），引擎改计数顺序时这里会报错
@@ -175,5 +176,5 @@ for t in range(60):
     if done.all():
         break
 assert set(NEW) <= cover1, sorted(set(NEW) - cover1)
-print(f"开局对照里当过对手首发的新精灵 {len(cover0 & set(NEW))}/81，中途在场 {len(cover1 & set(NEW))}/81")
+print(f"开局对照里当过对手首发的新精灵 {len(cover0 & set(NEW))}/{len(NEW)}，中途在场 {len(cover1 & set(NEW))}/{len(NEW)}")
 print(f"泄漏对照通过：开局 {checked0} 局，中途 {checked} 个局面")

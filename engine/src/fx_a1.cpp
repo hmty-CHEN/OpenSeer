@@ -1,6 +1,7 @@
 // 第1批·A：圣灵谱尼、帝皇之戎、万霆神律·雷伊、帝皇铠甲、战之狂热·英卡洛斯、圣谕邪魇、圣光灵神、无极圣武、湮灭之主·咤克斯、天启星魂、艾夏拉。
-
+// 近似与未做到的内容见 docs/近似/a1.md。自定义编号只用 4100～4199。
 #include "seer.h"
+#include "hero_vow.h"
 namespace seer {
 namespace {
 enum A1 {
@@ -138,7 +139,7 @@ SOULMARK(2149, hooks({H_LEAVE, H_GAME_START, H_PRIO, H_UP, H_AFTER, H_TURN_END, 
     case H_PRIO: { const SkillDef* sk = chosen(b, me); if (p.v[0] == 0 && sk && sk->cat != ATTR) b.prio[me]++; break; }
     case H_UP: if (p.v[0] == 0 && my_atk(b, me)) b.cx.up += 50; break;
     case H_AFTER:
-
+      // 被这一下打死也照样反（实战 5 次：、、、、）；先被别的伤害打到 0 时，副位还在则攻击落空、不反，副位已空仍反
       if (p.v[0] == 1 && foe_atk(b, me) && b.cx.dealt > 0 && (p.w[0] || !sub)) true_dmg(b, me, o, b.cx.dealt);
       p.w[0] = 0;
       if (my_atk(b, me) && p.hp > 0) {
@@ -186,14 +187,14 @@ FX_USE(2583) {
   if (r == 0) react_fx(b, me, E_SEAL_ATTR_T, 1 + m, {}, 2583);
   else if (r == 1) inflict(b, me, o, m ? S_PALSY : S_TIRED, 100, 1);
 }
-FX_USE(663) { add_fx(b, me, 663, a[0], -1, TF_ROUND, {a[1], a[2]}); }
-FX_ON(663, H_PRE) { if (foe_atk(b, me)) inflict(b, me, opp(me), t.a[1], t.a[0]); }
+FX_USE(663) { add_fx(b, me, 663, a[0], -1, TF_ROUND, {a[1], a[2]}); }                                     // 后出手不延长（图标 154，2026-12-28 实战 6 次）
+FX_ON(663, H_PRE) { if (foe_atk(b, me)) inflict(b, me, opp(me), t.a[1], t.a[0]); }   // 对手的攻击技能一出手就触发，早于它的“消除回合类效果”（2026-12-28 实战 6 次：疲惫都在行动前节点出现，、、、、）
 FX_USE(738) { bind_fx(b, me, 738, a[0], {a[1]}); }   // 同 1717：挂在对手身上、触发一次；结果（750）也在对手身上
 FX_ON(738, H_AFTER) { if (b.cx.atk == opp(me) && b.cx.cat == ATTR) { const int n = t.a[0]; del_fx(b, me, t); bind_next(b, me, A_NOATK_738, n); } }
 FX_USE(2580) {
   bool ok = false;
   if (role(b, me) == 0) ok = cure(b, me) > 0; else if (role(b, me) == 1) ok = clear_up(b, me, opp(me)) > 0;
-  if (ok) bind_next(b, me, BK_NO_SWITCH, a[0], {}, 2580);
+  if (ok) bind_next(b, me, BK_NO_SWITCH, a[0], {}, 2580);                                     // 当回合已经选完动作，先后手都顺延（图标 829，2026-12-28 实战 9 次）
 }
 FX_USE(2586) { count_fx(b, me, 2586, a[0], {a[1]}); }
 FX_ON(2586, H_PRE, H_AFTER) { if (my_atk(b, me)) { if (h == H_PRE) { if (t.a[0] >= 100) b.cx.ign_down = 1; } else use_cnt(b, me, t); } }
@@ -354,9 +355,9 @@ SOULMARK(2125, hooks({H_PP_ZERO, H_ST_OUT, H_AFTER, H_APPEAR}), sm_2125, hooks({
       break;
     case H_APPEAR: {
       if (!mine(b, me, p)) break;
-      const int had = wuxing_kinds(b, 2), k = had ? 4 - had : 0;
+      const int had = wuxing_kinds(b, 2), k = had ? 4 - had : 0;      // 挂之前已有印记时，每新增 1 种触发 1 项：已有 1 种时收益最大（opus1233670523376893959）。只剩 1 回合的不算已有（只有一例：火土剩 1，登场什么都没触发；其余 13 次剩 3 以上都算）
       mark5(b, me, A_JIN); mark5(b, o, A_MU); mark5(b, o, A_SHUI); mark5(b, me, A_HUO);
-      u8 L[] = {S_PARA, S_INFECT, S_FREEZE, S_ASH, S_STONE};
+      u8 L[] = {S_PARA, S_INFECT, S_FREEZE, S_ASH, S_STONE};             // 每新增 1 种印记附加 1 种、互不重复，和那一项消没消掉无关（2026-12-28 全部录像 14 次登场，13 次种数都等于新增数；没附上的算技能无效回合）
       int fail_st = 0, fail_item = 0;
       for (int i = 0; i < k; i++) {
         const bool ok = i == 0 ? dispel(b, me, o) > 0 : i == 1 ? clear_up(b, me, o) > 0 : cure(b, me) > 0;
@@ -378,7 +379,7 @@ FX_ON(1818, H_PINK_IMM) { b.pk.reflect = 1; }
 FX_USE(2529) { react_fx(b, me, 2529, a[0], {a[1]}); }
 FX_ON(2529, H_PHASE) { if (b.acting == opp(me) && has_st(b, opp(me), t.a[0])) b.no_act = 1; }
 FX_MISS(1803) {
-  if (b.cx.hit && !b.cx.invalid && !b.cx.dodge) return;
+  if (b.cx.hit && !b.cx.invalid && !b.cx.dodge) return;       // 被闪避、单纯未命中都算无效；命中但命中效果失效不算。千华觅月歌命中 0、必定走这里（，opus881360154234191936）
   const bool low = hp_below(b, me, 1, 2), high = hp_above(b, me, 1, 2);
   heal(b, me, frac(b, me, 1, 3) * (low ? 2 : 1));
   bind_fx(b, me, BK_ATTR_FX_OFF, 2 + high, {}, 1803);
@@ -399,7 +400,7 @@ FX_USE(2527) {
   int sum = 0;
   for (int s = 0; s < 2; s++) for (int e = A_JIN; e <= A_HUO; e++) if (Timed* t = find_fx(b, s, e)) sum += t->turns;
   const int turns = sum / std::max<int>(1, a[0]) * a[1];
-  if (turns > 0) add_fx(b, me, A_IMM_PINK_T, turns + late_use(b, me), -1, TF_SIDE, {}, 2527);
+  if (turns > 0) add_fx(b, me, A_IMM_PINK_T, turns + late_use(b, me), -1, TF_SIDE, {}, 2527);      // “己方 n 回合内”：换人后接着算、消回合清不掉（图标 889：，）
 }
 FX_USE(2040) { react_fx(b, me, 2040, a[0], {a[1], a[2]}); }
 FX_ON(2040, H_OPP_ENTER) { const int o = opp(me); if (voluntary(b, o)) inflict(b, me, o, t.a[1], t.a[0]); }
@@ -423,7 +424,7 @@ SOULMARK(879, hooks({H_GAME_START, H_POWER, H_ST_TRY, H_AFTER, H_LETHAL, H_USE_E
     case H_POWER: if (foe_atk(b, me)) b.cx.eff = std::min(b.cx.eff, 2.f); break;
     case H_ST_TRY: b.st.immune = 1; break;
     case H_AFTER:
-      if (!foe_atk(b, me)) break;
+      if (!foe_atk(b, me)) break;                                                     // 被这一下打死也照样触发（2026-12-28 实战两次）
       if (b.cx.dealt < 280) {
         int ix[6] = {0, 1, 2, 3, 4, 5};
         for (int k = 0; k < 3; k++) { std::swap(ix[k], ix[k + rnd(b, 6 - k)]); boost(b, me, ix[k], 1); }
@@ -692,12 +693,10 @@ constexpr u32 TR_CHANCY = 1u << TR_CRIT | 1u << TR_TOUGH | 1u << TR_KILL | 1u <<
 FX_USE(2344) {
   add_fx(b, me, 2344, -1, -1, 0);
   lose_hp(b, me, P(b, me).hp, me, K_COST);
-  static const i32 HALL[] = {2607, 2873, 3311, 2987, 3291, 3550, 3788, 3404, 3512, 3661, 3888, 4069, 4682, 4677};
   Side& s = b.s[me];
   for (int i = 0; i < s.n; i++) {
     Pet& q = s.pet[i]; if (i == s.act || !alive(q)) continue;
-    bool in = false; for (i32 x : HALL) in |= q.id == x;
-    if (!in) continue;
+    if (!hero_member(q.id)) continue;
     for (int k = 0; k < 5; k++) q.st[k] += 65;
     // 直接写场下精灵：add_hpmax 只作用于出战位；hpmax0 同加以免换场时被还原
     q.hpmax += 65; q.hpmax0 += 65; q.hp += 65;
@@ -706,7 +705,7 @@ FX_USE(2344) {
     if (q.r_weak == m) q.r_weak = 100;
     for (int k = 0; k < 6; k++) if (q.rs_v[k] == m) q.rs_v[k] = 100;
     q.r_all = 0;
-    q.tr_off |= TR_CHANCY;                                 // 概率不高于 50% 的特性失效（现有特性都不高于 50%）
+    q.tr_off |= TR_CHANCY | TR_HERO_VOW;                                 // 概率不高于 50% 的特性失效（现有特性都不高于 50%）
   }
 }
 FX_ON(2344, H_LEAVE) { vanish(b, me, b.s[me].act); }
@@ -734,7 +733,7 @@ SOULMARK(1973, hooks({H_GAME_START, H_LETHAL, H_PRE, H_BATTLE_END, H_TURN_END, H
     case H_PRE:
       if (b.cx.atk != o || p.hp <= 0) break;
       if (p.hp >= p.hpmax) { dispel(b, me, o); clear_up(b, me, o); }
-      else { const int v = (p.hpmax - p.hp) / 2;  b.s[me].shield = b.s[me].cover = 0; add_shield(b, me, v); add_cover(b, me, v); p.w[0] = 1; }
+      else { const int v = (p.hpmax - p.hp) / 2; /* 老咤：新盾罩直接刷掉旧的，变小也一样（rpid 262906612225，2025-05-27）。引擎护盾不分来源，这里整池替换 */ b.s[me].shield = b.s[me].cover = 0; add_shield(b, me, v); add_cover(b, me, v); p.w[0] = 1; }
       break;
     case H_BATTLE_END: if (p.w[0]) { p.w[0] = 0; heal(b, me, b.s[me].shield + b.s[me].cover); } break;
     case H_TURN_END: p.w[0] = 0; break;
@@ -797,7 +796,7 @@ void star_start(B& b, int me) {
   cure(b, me);
   const int x = p.st[ATK], y = p.st[SPA];
   if (x == y) return;
-  const int st = x > y ? S_XINGCI : S_XINGZHE; b.s[me].st_try |= bit(st); put_st(b, me, st, 2);
+  const int st = x > y ? S_XINGCI : S_XINGZHE; b.s[me].st_try |= bit(st); put_st(b, me, st, 2);      // 也算“执行过异常状态附加效果”（柯尔霍德回合结束时又给它挂上星赐，）
 }
 int ticks(B& b, int me) { const Pet& p = P(b, me); return p.sm == SM_STARSOUL ? p.v[0] : 0; }
 bool returning(B& b, int me) { const Pet& p = P(b, me); return p.sm == SM_STARSOUL && p.v[1]; }

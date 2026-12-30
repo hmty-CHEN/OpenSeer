@@ -1,6 +1,6 @@
 // 第5批 A：蒂朵、克劳里菲、混沌魔尊、莱布缇、天堂极龙兽、黄月英、嬴政、倪克斯、霍光、重生之翼、艾恩斯、苍月影、
 // 潘克多斯、斯布林蒂、幻影蝶、魔焰猩猩、吕布、佩洛瑟斯、肯扎特、明王、阿尔蒂克、堕落泰坦、圣霆雷伊、格劳瑞。
-
+// 近似和依据见 docs/近似/c1.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -230,8 +230,9 @@ SOULMARK(2105, hooks({H_TURN_END, H_ONHIT}), sm_2105) {
   int sum = 0;
   for (int i = 0; i < 5; i++) if (p.sk[i]) { p.pp[i] = (i8)std::min<int>(p.ppmax[i], rnd(b, lo, hi)); sum += p.pp[i]; }
   TR("    [%d] PP 变化为 %d～%d，总和 %d", me, lo, hi, sum);
-  if (sum >= 20) { add_cover(b, me, sum * 10); plain(react_fx(b, me, X_PINK25, 1)); }
-  if (sum <= 30) { add_shield(b, me, lost_pp(p) * 10); plain(react_fx(b, me, E_IMM_ST, 1)); }
+  // 这两个护盾、护罩是换成新值，不叠在旧的上面（：每次都是盾＝已损 PP×10、罩＝PP 总和×10，两数相加恒为 500）
+  if (sum >= 20) { b.s[me].cover = 0; add_cover(b, me, sum * 10); plain(react_fx(b, me, X_PINK25, 1)); }
+  if (sum <= 30) { const int n = lost_pp(p) * 10; if (n > 0) b.s[me].shield = 0; add_shield(b, me, n); plain(react_fx(b, me, E_IMM_ST, 1)); }
 }
 FX_USE(2134) { if (reverse_up(b, me, opp(me))) { heal_frac(b, me, 1, 1); pp_add_all(b, me, 99); } }
 FX_USE(2035) { count_fx(b, me, 2035, a[0], {a[1], a[2]}); }
@@ -456,7 +457,7 @@ SOULMARK(1735, hooks({H_ROUND_START, H_DOWN, H_PINK_IN, H_BATTLE_END, H_TURN_END
       }
       if (p.hp > b.s[me].snap.hp) add_fx(b, me, X_NIKA_UP, 1, -1, TF_DELAY);
       else {
-        const int v = frac(b, me, 1, 3); heal(b, me, v); pct_dmg(b, me, o, v);
+        const int v = heal_frac(b, me, 1, 3); if (v > 0) pct_dmg(b, me, o, v);   // “等量”按实际恢复量：满体力时没有伤害（实战连着多次没有这 257）
         add_fx(b, me, BK_PRIO, 1, -1, TF_DELAY, {1}, 1735);
       }
     } break;
@@ -479,7 +480,8 @@ SOULMARK(1727, hooks({H_POWER, H_AFTER, H_OPP_ENTER, H_KILL2, H_TURN_END}), sm_1
       if (form == 1) b.cx.crit_dmg = (i16)(b.cx.crit_dmg + (mad ? 100 : 50));
       if (form == 2) b.cx.eff = std::max(b.cx.eff, mad ? 2.f : 1.f);
       break;
-    case H_AFTER: if (mad && my_hit(b, me) && p.v[1] > 0) true_dmg(b, me, o, p.v[1]); break;
+    // 术语 218：“使用后”不要求命中，命中效果失效也不封魂印（cv34855856）。
+    case H_AFTER: if (mad && my_atk(b, me) && p.v[1] > 0) true_dmg(b, me, o, p.v[1]); break;
     case H_OPP_ENTER:
       if (form == 3 && voluntary(b, o)) inflict(b, me, o, mad ? S_FEAR : S_BIND);
       break;
@@ -605,7 +607,7 @@ SOULMARK(1806, hooks({H_GAME_START, H_POWER, H_AFTER, H_LEAVE, H_DEFEATED}), sm_
     case H_POWER: p.v[0] = 0; if (foe_atk(b, me) && link_of(b, me, s.act)) { b.cx.eff = low(); p.v[0] = 1; TR("    [%d] 未来链接：克制倍数按 %.3g", me, b.cx.eff); } break;
     case H_AFTER: {
       if (!p.v[0] || !foe_atk(b, me) || !b.cx.hit) break;
-      p.v[0] = 0; if (Timed* l = link_of(b, me, s.act); l && --l->a[0] <= 0) del_fx(b, me, *l);
+      p.v[0] = 0; if (Timed* l = link_of(b, me, s.act); l && --l->a[0] <= 0) del_fx(b, me, *l);      // 扣挨打这只自己的 1 级，队友的不动（2026-12-28 实战 图标 79，5 次一致；旧资料 cv31074633 说先扣队友）
     } break;
     case H_LEAVE:
       if (on && p.hp > 0 && voluntary(b, me) && !bench_ally(b, me))
@@ -741,7 +743,10 @@ FX_USE(1159) { if (steal_up(b, me, opp(me))) count_fx(b, me, E_IMM_ST_N, a[0]); 
 SOULMARK(1953, hooks({H_ROUND_START, H_ST_TRY, H_DROP_TRY, H_UP, H_PRE, H_HIT, H_BATTLE_END}), sm_1953) {
   const int o = opp(me); const float mine = type_mul(p.type, P(b, o).type), theirs = type_mul(P(b, o).type, p.type);
   switch (h) {
-    case H_ROUND_START: p.w[0] = (mine > 1.f && theirs > 1.f) || (mine < 1.f && theirs < 1.f); p.w[1] = 0; break;
+    case H_ROUND_START:
+      p.w[0] = (mine > 1.f && theirs > 1.f) || (mine < 1.f && theirs < 1.f);
+      p.w[1] = p.w[2] = 0;  // 先手阶段阵亡会跳过战斗阶段结束，未结算的消回合不能带到下一回合。
+      break;
     case H_ST_TRY: if (p.w[0]) b.st.immune = 1; break;
     case H_DROP_TRY: if (p.w[0]) b.deny = 1; break;
     case H_UP: if (my_atk(b, me) && theirs < 1.f && theirs > 0.f) b.cx.dmg = (i32)(b.cx.dmg / theirs); break;

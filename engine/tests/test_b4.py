@@ -393,12 +393,12 @@ def test_747():
 def test_2268():
     far = (30000, 300, 200, 300, 200, 100)
     sk = [hit(1, (2268, 90, 50, 10)), hit(1, (2266, 15))]
-    b = mk(0, sk, fsk=[nop()], fstats=far); b.step(0, 0); assert lost(b, 1) == base(90)
-    b = mk(0, sk, fsk=[nop()], fstats=far); b.set_stages(0, [0, 0, 0, 1, 0, 0]); b.step(0, 0); assert lost(b, 1) == base(180)
+    b = mk(0, sk, fsk=[nop()], fstats=far); b.step(0, 0); assert lost(b, 1) == base(1) * 90      # 每一击都带“+2”（cv46281052，2026-02-27）
+    b = mk(0, sk, fsk=[nop()], fstats=far); b.set_stages(0, [0, 0, 0, 1, 0, 0]); b.step(0, 0); assert lost(b, 1) == base(1) * 180
     b = mk(0, sk, fsk=[nop()], fstats=far)
     b.step(1, 0); assert fxa(b, 1, 4447) == 45                            # 攻击值 300 的 15%
     b.step(1, 0); assert fxa(b, 1, 4447) == 90
-    b.set_hp(1, 30000); b.step(0, 0); assert lost(b, 1) == base(100)      # 90 点肃霜 → 额外 10 次
+    b.set_hp(1, 30000); b.step(0, 0); assert lost(b, 1) == base(1) * 100  # 90 点肃霜 → 额外 10 次
 
 
 def test_2266_cap():
@@ -464,7 +464,7 @@ def test_1730_battle_end():
     assert b.pp(1)[0] == pp - 1 and b.hp(0) == 400
 
 
-def test_1731_can_be_dispelled():
+def test_1731_can_be_dispelled():                                        # 2026-12-28 实战：消除回合类效果能消掉它，之后不再扣血扣 PP
     b = mk(0, [S((1731, 3, 300, 1)), nop()], fsk=[nop(), S((973, 0, 22))], fstats=(3000, 300, 200, 300, 200, 100))
     b.set_stages(0, [-1, 0, 0, 0, 0, 0]); b.step(0, 0); assert b.fx(0, 1731) and lost(b, 1) == 300
     b.step(1, 1); assert not b.fx(0, 1731) and lost(b, 1) == 300

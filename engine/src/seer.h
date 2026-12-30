@@ -1,4 +1,4 @@
-
+// 赛尔号 6v6 对战引擎：状态、时点、效果注册和公共操作。写效果前先读 engine/docs/写效果.md
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -134,9 +134,9 @@ struct Side {
   Pet& P() { return pet[act]; } const Pet& P() const { return pet[act]; }
 };
 struct Use {                                                                        // 正在使用的技能
-  const SkillDef* sk; i8 atk, def, slot; u8 cat, type; i16 power; i8 hits; i8 prio0; u8 on;
+  const SkillDef* sk; i8 atk, def, slot; u8 cat, type; i16 power; i16 hits /*连击次数，凝寒止喧可到 260*/; i8 prio0; u8 on;
   u8 invalid, hit, fx_off, no_atk, dodge, must_hit, must_crit, no_crit, crit, ign_imm, ign_shield, ign_cap, ign_down, blocked, extra, acted_first; u8 immune_hit, helm /*被“免疫攻击”挡下*/, forced /*强制执行：撤销了无效，效果照常但攻击伤害仍为 0（术语表“强制执行”）。1=变威力能让它重新打出伤害，2=本来被封攻击，变威力也打不出*/;
-  u8 no_tough /*本次出手把对手秒杀了：不触发顽强、回神*/, varied /*变威力（含 +0 层）：丢掉威力宝石和单属性增伤特性*/, pow_x /*早期“威力翻倍”实为伤害倍数，0=1 倍*/;
+  u8 no_tough /*本次出手把对手秒杀了：不触发顽强、回神*/, varied /*1=变威力（含 +0 层、0 连击）：丢掉威力宝石和单属性增伤特性；2=技能自带的变威力，等命中效果结算到它才真的变，效果没生效就照常吃宝石*/, combo /*按连击算的伤害：不吃坚硬*/, pow_x /*早期“威力翻倍”实为伤害倍数，0=1 倍*/;
   u8 crit_src /*致命一击来源数（只在攻击方是暴乱·格劳瑞觉醒时统计，见 fire1）*/, ign_block /*攻击伤害无法被免疫、转化：跳过受击方的挡伤，“无法造成攻击伤害”除外*/, no_pp /*本次不消耗 PP*/; i8 def0 /*暴击重置掉的防御等级，取消暴击时还原*/;
   i16 down_max /*对手的减伤比例上限，0=不限；H_PRE 时用 down_cap 设置*/; i16 crit16, crit_add, crit_dmg, def_cut /*忽略双防百分比*/; i16 hit_mul, pow_add /*威力宝石：不受烧伤等影响，变威力重算时丢失*/; float eff, stab; u8 roll, had_up /*行动开始时使用方处于能力提升状态*/, soft_hit /*“假必中”：命中率按 100 起算、不受闪避影响，命中等级下降和混乱等照样会让它 miss（09 §1.1）*/; i16 hp_def /*行动开始时对手的体力*/;
   i32 atk_val, def_val /*非 0 时直接作为公式里的攻击值/防御值，H_POWER 时设置*/; i32 dmg, dealt, base, floor, up, down; i32 up0 /*技能效果阶段预先累加的通用增伤，进入增伤链时并入 up*/; i16 v[4];
@@ -239,7 +239,7 @@ int n_dead(B& b, int me, bool bag = false);                      // 阵亡只数
 int corpses(const B& b, int side);                               // 咽咎尸骸具数
 bool shield_off(B& b, int me); bool has_shield(B& b, int me); bool has_cover(B& b, int me);        // has_shield：护盾有效（蚀砚之泪达到 3 滴时护盾效果失效，返回 false）；只想知道护盾值是否大于 0 用 b.s[me].shield
 bool has_round_fx(B& b, int me);                                 // 有可见的回合类效果
-inline bool acted_first(const B& b, int me) { return b.s[me].acted && b.first == me; }
+inline bool acted_first(const B& b, int me) { return b.s[me].acted && b.first == me; }   // 本回合先出手=出了手并且有先手权；先手方被控没出手时，后手方仍是后出手（opus928816304462233623；2026-12-28 实战两次）
 const SkillDef* chosen(B& b, int me);                            // 本回合选择的技能（没选为 nullptr）
 inline bool is_first(B& b, int me) { return b.first == me; }     // 拥有先手权
 inline bool fx_ok(B& b) { return b.cx.on && b.cx.hit && !b.cx.fx_off && !b.cx.no_atk; }   // 当前技能的命中效果有效（FX_WHILE 里需要时自行判断）
@@ -294,10 +294,10 @@ enum Inf { INF_OK, INF_NOROLL, INF_IMMUNE, INF_RESIST, INF_REFLECT };
 void mark_st(B& b, int tgt, int st, int turns);                                  // 印记附加异常：过异常免疫（含下 n 次，会消耗），不掷概率、不过抗性，遇到免疫并反弹照样弹给对面
 int inflict(B& b, int me, int tgt, int st, int pct = 100, int turns = 0);   // 附加异常；turns=0 用默认回合；返回 Inf，“未触发”= 返回值不为 INF_OK
 void inflict_dot(B& b, int me, int st, int pct);   // 老代码的中毒、烧伤、冻伤（效果 11/12/14、一代宝石）：附加成功时当回合立即扣 1/8
-constexpr u64 ST_RAND = ST_CTRL | ST_WEAK, ST_RAND_NL = ST_RAND & ~ST_LIMIT;
+constexpr u64 ST_RAND = ST_CTRL | ST_WEAK, ST_RAND_NL = ST_RAND & ~ST_LIMIT;          // “随机附加异常状态”的范围 = 抗性库 = 控制类+弱化类，不含附属类（docs/机制/05 §1）；后者用于“非限制类”
 int st_draw(B& b, u64& pool);                                               // 从范围里随机取出一种并移除，空了返回 -1
 u64 rand_st(B& b, int me, int k, int pct = 100, u64 pool = ST_RAND, bool together = false); // together 共用概率骰。给对手不重复地随机附加 k 种，返回成功的种类（按异常编号的位）。所有“随机附加”都走这里：堕灵神谕在这里改范围
-bool put_st(B& b, int tgt, int st, int turns);                              // 直接进入（转化用），不过免疫和抗性
+bool put_st(B& b, int tgt, int st, int turns, bool trait = false);                              // 直接进入（转化用），不过免疫和抗性
 int cure(B& b, int me, u64 mask = ~0ull);                                   // 解除异常，返回种数
 int boost(B& b, int me, int stat, int n); int boost_all(B& b, int me, int n);        // 提升自身能力，返回成功项数
 int drop(B& b, int me, int tgt, int stat, int n); int drop_all(B& b, int me, int tgt, int n);   // 降低目标能力（n 为正数）
@@ -316,7 +316,7 @@ Timed& react_fx(B& b, int me, int eid, int n, std::initializer_list<int> a = {},
 Timed& next_fx(B& b, int me, int eid, int n, std::initializer_list<int> a = {}, int key = 0);         // “下 n 回合…”：回合类效果，下回合起生效
 Timed& bind_fx(B& b, int me, int eid, int n, std::initializer_list<int> a = {}, int key = 0);    // 绑定对手的 react_fx（见 TF_FOE）
 Timed& bind_next(B& b, int me, int eid, int n, std::initializer_list<int> a = {}, int key = 0);  // 绑定对手的 next_fx
-inline Timed& plain(Timed& t) { t.fl &= (u8)~TF_ROUND; return t; }
+inline Timed& plain(Timed& t) { t.fl &= (u8)~TF_ROUND; return t; }        // 魂印给的“n 回合”效果：照常按回合扣减，但不是回合类效果（消回合清不掉、也不算“处于回合类效果”），见 docs/写效果.md
 Timed& count_fx(B& b, int side, int eid, int cnt, std::initializer_list<int> a = {}, int key = 0);   // “下 n 次…”：次数类，绑定 side 在场精灵，不会被消回合
 Timed& kill_fx(B& b, int me, int eid, std::initializer_list<int> a = {});                // “击败/未击败对手则…”：当回合标记，FX_ON 里处理 H_KILL / H_NOT_KILL，之后自动移除
 Timed& mark_fx(B& b, int side, int eid, int fl = 0, std::initializer_list<int> a = {});  // 具名状态/印记
@@ -331,7 +331,7 @@ inline void reshield(B& b, int me, int eid, int sh, int cv = 0) {
   add_shield(b, me, sh); add_cover(b, me, cv);
 }
 // 魂印反复给的盾没有挂效果记账：补到该值为止（近似：同时有别的来源时会少加）
-inline int cover_same(B& b, int me, int eid, int n) {
+inline int cover_same(B& b, int me, int eid, int n) {                                  // 同一效果的护罩不叠加，只补满到 n（ 第 1 局第 3 步：再放一次仍是 300；opus1015549320716353536）；返回新的自有量，记在 a[6]
   Timed* t = find_fx(b, me, eid); const int own = t ? std::min<int>(t->a[6], b.s[me].cover) : 0; add_cover(b, me, n - own); return n;
 }
 inline void shield_same(B& b, int me, int sh, int cv = 0) { add_shield(b, me, sh - b.s[me].shield); add_cover(b, me, cv - b.s[me].cover); }
@@ -350,7 +350,7 @@ void seal_atk(B& b, int tgt, int n); void seal_attr(B& b, int tgt, int n); void 
 int used_pct(B& b, int me, int base, int step, int max);                                                       // “每次使用增加”：base+step*已用次数，封顶 max
 
 // 命中与伤害链
-void must_first(B& b, int me, int level);
+void must_first(B& b, int me, int level);                                   // 必先，级别 1～11，见 docs/机制/02
 float acc_mul(int stage);                                                   // 命中等级对应的倍率
 bool cancel_crit(B& b);                                                     // 取消本次攻击的致命一击并重算初始伤害；返回是否取消成功
 void set_power(B& b, int power);
@@ -381,7 +381,7 @@ bool expel(B& b, int tgt);                                                  // �
 void swap_in(B& b, int side, int idx);                                      // 立即换上（内部流程用）
 
 // ───────── 对局 ─────────
-
+// 普通特性：Spec.trait = 种类 | 参数<<8（参数：属性/异常/能力项），trait_lv = 星级 0～5。数值见 docs/机制/09 §5
 enum Trait : u8 { TR_NONE, TR_ELEM, TR_HITRATE, TR_CRIT, TR_HARD, TR_EVADE, TR_TOUGH, TR_KILL, TR_REFILL, TR_PASSIVE_ST, TR_WEAKEN, TR_BOOST, TR_ABSORB, TR_VOID, TR_FLAT_PHY, TR_FLAT_SPE, TR_NOCRIT, TR_STRONG_PHY, TR_STRONG_SPE, TR_ST_PHY, TR_ST_SPE, TR_THORNS, TR_LEECH, TR_N };
 struct Spec { i32 pet; i32 sk[5]; i32 stat[6]; i32 r_crit, r_fix, r_pct, r_ctl, r_weak, r_all; i32 trait, trait_lv; i32 adv; i32 suit, title; i32 gem[5]; i32 rs[6]; i32 tz; i32 kings; };
 // 每只 36 个 int32；stat 顺序 体力 攻 防 特攻 特防 速；suit/title 只看首发那只（EQ 下标）；gem 为宝石 category；rs 为 异常编号|百分数<<8；tz 为 特质编号|异常编号<<16；kings 只看首发那只：选人背包里没出战的精灵王数量+1，0=不知道

@@ -1,10 +1,13 @@
 """赛尔号对战网络长训。用 training/launch.sh 启动；目录里放 STOP 文件即在批次边界存盘退出。"""
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import faulthandler
 import fcntl
+import gc
 import json
 import math
+import multiprocessing
 import os
 import pickle
 import shutil
@@ -17,14 +20,15 @@ import numpy as np
 import torch
 
 from . import dist, throttle
-from .arena import Arena
+from .arena import Arena, Desk, pack_drafts, unpack_drafts
 from .data import C, ENGINE, P, S, digest, require
 from .draft import Drafter
 from .evaluate import evaluate, versus_draft
 from .league import League
+from .hot import Settings
 from .net import EXTRA
 from .ppo import Learner, network
-from .squads import Squads, held_squads, holdout, holdout_future
+from .squads import Squads, evolve_apart, held_squads, holdout, holdout_future
 
 HERE = Path(__file__).parent
 SPACING = 40_000_000  # 单独保存策略文件的间隔
@@ -48,7 +52,7 @@ def dump(x):
 
 
 def lean_state(net):
-    """给推理和历史对比用的权重。只在训练时用的预测头不带，旧代码也能直接读。"""
+    """给实战和历史对比用的权重。只在训练时用的预测头不带，旧代码也能直接读。"""
     return {k: v for k, v in net.state_dict().items() if k.split(".")[0] not in EXTRA}
 
 
@@ -76,7 +80,7 @@ class Run:
         self.squads = Squads.from_state(lib)
         if not state and dist.MAIN:
             shutil.copyfile(HERE / "data/squads-v6.pt", self.path / "squads-start.pt")
-        self.arena = Arena(self.squads, self.league, a.envs, a.seed + 7919 * dist.RANK + (state["counters"]["steps"] if state else 0), self.drafter)
+        self.arena = Arena(self.squads, self.league, a.envs, a.seed + 7919 * dist.SEAT + (state["counters"]["steps"] if state else 0), self.drafter) if dist.ACTS else Desk(self.squads, self.league, self.drafter)
         if state:
             self.restore(state)
             self.games_all = sum(dist.gather(self.arena.games))
@@ -88,7 +92,10 @@ class Run:
         )
         self.book = self.fixed("draft.pkl", lambda seed, n: held_squads(seed, n, self.squads.pet_rating), e["seed"], e["draft"])
         self.lean()
-        nets = self.agent.net, self.agent.avg, self.drafter.net, self.drafter.avg
+        self.hot = Settings(self.path, a)
+        if state and state.get("hot"):
+            self.hot.apply(self, state["hot"], restoring=True)
+        nets = self.agent.net, self.agent.avg, self.agent.slow, self.drafter.net, self.drafter.avg
         dist.spread(*nets)
         dist.alias(*nets)
         self.marks = {}  # 固定基准：base 为首次续训时保存的模型，anchor2 为可选的固定对手
@@ -103,7 +110,7 @@ class Run:
         keep = self.path / "code" / f"{self.steps}-{time.strftime('%m%d-%H%M%S')}"  # 每次启动存一份当时的代码
         if dist.MAIN:
             shutil.copytree(HERE, keep, ignore=lambda d, names: [n for n in names if not n.endswith((".py", ".json", ".sh")) and n != "tests"])
-        self.event("start", engine=ENGINE, config=C, code=code, target=a.target, torch=torch.__version__, world=dist.CARDS, per=dist.PER, envs=a.envs, length=a.steps, minibatch=a.batch,
+        self.event("start", engine=ENGINE, config=C, code=code, target=a.target, torch=torch.__version__, world=dist.CARDS, per=dist.PER, pipe=dist.PIPE, envs=a.envs, length=a.steps, minibatch=a.batch,
                    params=sum(p.numel() for p in self.agent.net.parameters()))
         self.began = time.monotonic()
         if state:
@@ -129,21 +136,32 @@ class Run:
             self.drafter.adopt(self.agent.avg)
         self.league.data = s["league"]
         parts = s.get("arenas") or [dict(arena=s["arena"], rng=s["rng"], gpu_rng=s["gpu_rng"])]
-        if s["sign"]["envs"] == self.a.envs and len(parts) == dist.WORLD:
-            mine = parts[dist.RANK]
+        if not dist.ACTS:
+            torch.manual_seed(self.a.seed + 7919 * dist.RANK + s["counters"]["steps"])
+            self.arena.pairs = parts[0]["arena"]["pairs"]
+        elif s["sign"]["envs"] == self.a.envs and len(parts) == len(dist.ACTORS):
+            mine = parts[dist.SEAT]
             self.arena.load(mine["arena"])
             torch.set_rng_state(mine["rng"])
-            if self.a.device == "cuda" and mine["gpu_rng"] is not None:
+            if self.a.device == "cuda":
                 torch.cuda.set_rng_state(mine["gpu_rng"])
         else:  # 卡数或并行局数变了：没打完的对局作废，从新开局，只接着计数
             torch.manual_seed(self.a.seed + 7919 * dist.RANK + s["counters"]["steps"])
-            if dist.MAIN:
+            # 初建 Arena 时是空联赛和随机 BP。改变并行布局后必须用恢复好的网络重新开局。
+            self.evals = s["counters"]["evals"]
+            self.lean()
+            self.arena.queue.clear()
+            self.league.rotate(self.arena.rng)
+            self.arena.fill(self.arena.n)
+            for i in range(self.arena.n):
+                self.arena.begin(i)
+            if dist.RANK == dist.ACTORS[0]:
                 old = [p["arena"] for p in parts]
                 self.arena.games = sum(o["games"] for o in old)
                 self.arena.pairs = {k: [sum(o["pairs"].get(k, [0, 0])[i] for o in old) for i in (0, 1)] for k in {k for o in old for k in o["pairs"]}}
         self.before = s["elapsed"]
         for k in COUNTERS:
-            setattr(self, k, s["counters"].get(k, getattr(self, k)))
+            setattr(self, k, s["counters"][k])
         for name, size in zip(LOGS, s["offsets"]) if dist.MAIN else ():
             p = self.path / name
             have = p.stat().st_size if p.exists() else 0
@@ -157,10 +175,25 @@ class Run:
                 old.unlink()
 
     def checkpoint(self):
-        parts = dist.gather(dict(arena=self.arena.state(), rng=torch.get_rng_state(), gpu_rng=torch.cuda.get_rng_state() if self.a.device == "cuda" else None))
+        start = time.monotonic()
+        part = dist.ACTS and dict(arena=self.arena.state(), rng=torch.get_rng_state(), gpu_rng=torch.cuda.get_rng_state() if self.a.device == "cuda" else None)
+        compact = dist.WORLD > 1 and C["performance"]["root_checkpoint"]
+        if compact:
+            if part:
+                part["arena"] = pack_drafts(part["arena"])
+            parts = dist.gather_main(part)
+        else:
+            parts = dist.gather(part)
         if dist.MAIN:
+            parts = [p for p in parts if p]  # 只管学习的进程没有对局
+            if compact:
+                for p in parts:
+                    unpack_drafts(p["arena"])
             self.save(parts)
         dist.wait()
+        room = dist.gather(tuple(round(f() / 2**30, 1) for f in (torch.cuda.max_memory_allocated, torch.cuda.max_memory_reserved)) if self.a.device == "cuda" else None)
+        if dist.MAIN:
+            print(f"[checkpoint] batch={self.updates} root={int(compact)} seconds={time.monotonic()-start:.3f} 首卡各进程显存峰值/占用GiB={room[:dist.PER]}", flush=True)
 
     def save(self, parts):
         if self.ckpt.exists():
@@ -173,15 +206,15 @@ class Run:
                 os.replace(p, p.with_suffix(".old"))
         size = [p.stat().st_size if p.exists() else 0 for p in (self.path / k for k in LOGS)]
         s = dict(
-            sign=self.sign, agent=self.agent.state(), draft=self.drafter.state(), league=self.league.data, squads=self.squads.state(), arenas=parts,
+            sign=self.sign, hot=self.hot.values, agent=self.agent.state(), draft=self.drafter.state(), league=self.league.data, squads=self.squads.state(), arenas=parts,
             elapsed=self.elapsed(), offsets=size, counters={k: getattr(self, k) for k in COUNTERS},
         )
         atomic(self.ckpt, lambda f: torch.save(s, f))
 
     def segment(self, name, rows):
-        """逐局记录只留 0 号卡那一份，够统计用。"""
+        """逐局记录只留 0 号卡那一份，够统计用。rows 也可以是采样进程压缩好的字节。"""
         if rows and dist.MAIN:
-            b = zlib.compress(dump(rows), 1)
+            b = rows if isinstance(rows, bytes) else zlib.compress(dump(rows), 1)
             with (self.path / name).open("ab") as f:
                 f.write(len(b).to_bytes(4, "little") + b)
 
@@ -199,11 +232,10 @@ class Run:
             return
         ar, d = self.arena, self.league.data
         raw = dump(dict(
-            time=time.time(), pid=os.getpid(), engine=ENGINE["version"], envs=self.a.envs * dist.WORLD, minibatch=self.a.batch * dist.CARDS, world=dist.CARDS, per=dist.PER, status=status,
+            time=time.time(), pid=os.getpid(), engine=ENGINE["version"], envs=self.a.envs * len(dist.ACTORS), minibatch=self.a.batch * dist.CARDS, world=dist.CARDS, per=dist.PER, status=status,
             steps=self.steps, updates=self.updates, target=self.a.target, games=self.games_all, illegal=ar.invalid, elapsed=self.elapsed(),
             speed=sum(self.rates) / max(1, len(self.rates)), health=self.latest, evals=[*self.evals[:-200:max(1, len(self.evals) // 200)], *self.evals[-200:]], squads=self.squads.stats(), pairs=ar.pairs,
-            ladder=[*d["ladder"], dict(name="当前", elo=round(d["current"], 1))], pool=d["active"], changes=self.changes,
-            device=self.a.device,
+            ladder=[*d["ladder"], dict(name="当前", elo=round(d["current"], 1))], pool=d["active"], changes=self.changes, device=self.a.device,
             peak_mib=round(torch.cuda.max_memory_allocated() / 2**20) if self.a.device == "cuda" else 0,
         ))
         atomic(self.path / "status.json", lambda f: f.write(raw))
@@ -252,23 +284,23 @@ class Run:
         self.publish("评测中")
         t = time.monotonic()
         net, now, old, past, seed = self.agent.avg, self.drafter.avg, self.past_draft(), self.past(), C["eval"]["seed"]
-        drafts = dict(rule=lambda: versus_draft(net, now, None, self.book, seed))
+        drafts = dict(rule=lambda t: versus_draft(net, now, None, self.book, seed + 1000 * t))
         if old:
-            drafts["half"] = lambda: dict(steps=old[0], **versus_draft(net, now, old[1], self.book, seed + 1))
+            drafts["half"] = lambda t: versus_draft(net, now, old[1], self.book, seed + 1 + 1000 * t)
         r = evaluate(net, self.games, dict(future=self.future, fresh=self.fresh), {**self.marks, **(dict(half=past) if past else {})}, drafts)
         d = r.pop("drafts")
-        r["draft"] = {**d["rule"], **({"half": d["half"]} if old else {})}
+        r["draft"] = {**d["rule"], **({"half": dict(steps=old[0], **d["half"])} if old else {})}
         self.event("eval", seconds=time.monotonic() - t, **r)
         self.evals.append(dict(steps=self.steps, **{k: v for k, v in r.items() if k != "details"}))
         self.lean()
 
     def export_live(self):
-        """推理快照，保留最近两份，不改变半程评测的抽样间隔。"""
+        """仅供实战，保留最近两份，不改变半程评测的抽样间隔。"""
         if not dist.MAIN:
             return
         target = self.path / f"live-{self.steps}.pt"
         atomic(target, lambda f: torch.save(dict(sign=self.sign, steps=self.steps,
-               model=lean_state(self.agent.avg), draft=self.drafter.avg.state_dict()), f))
+               model=lean_state(self.agent.slow), draft=self.drafter.avg.state_dict()), f))
         files = [p for p in self.path.glob("live-*.pt") if p.stem[5:].isdigit()]
         for p in sorted(files, key=lambda p: int(p.stem[5:]))[:-2]:
             p.unlink()
@@ -294,83 +326,240 @@ class Run:
         for k in set(at) - keep:
             (self.path / f"policy-{k}.pt").unlink()
 
-    def account(self):
-        """各卡这一批的胜负收齐后一起记账。"""
-        parts = dist.gather((self.arena.log, self.arena.games))
-        self.arena.log = []
+    def score(self, parts, evolve_seed=None):
+        """由一个进程按进程号顺序记一批战绩。parts 每项是 (战绩, 累计局数, 采样秒数, 补阵容次数)。"""
+        d, lib = self.league.data, self.squads
         self.arena.book(p[0] for p in parts)
-        self.games_all = sum(p[1] for p in parts)
+        patch = None
+        if evolve_seed is not None:
+            try:
+                patch = lib.plan_evolution(evolve_seed)
+            except Exception as e:
+                print(f"[evolve] 后台计算失败，改用同步进化 {e!r}", flush=True)
+        # turn 是各进程独有的对手轮换名单，不能随全局评分覆盖。
+        return (sum(p[1] for p in parts), d["current"], d["recent"],
+                lib.rating, lib.games, lib.pet_rating, [p[2] for p in parts], sum(p[3] for p in parts), patch)
 
-    def halt(self):
-        return dist.reduce((self.stop or (self.path / "STOP").exists(), shutil.disk_usage(self.path).free < SPARE), "max")
+    def adopt(self, result):
+        d, lib = self.league.data, self.squads
+        self.games_all, d["current"], d["recent"], lib.rating, lib.games, lib.pet_rating, times, fills, self.planned_evolution = result
+        return times, fills
+
+    def account(self, collect_s=0.0, prefetch=False, evolve_seed=None):
+        """不读写网络。每批只汇总一次评分，再根据新评分预抽下一批阵容。"""
+        start = time.monotonic()
+        times, fills = self.adopt(dist.score_batch((self.arena.log, self.arena.games, collect_s, self.arena.refills), lambda parts: self.score(parts, evolve_seed)))
+        self.arena.log = []
+        done = time.monotonic()
+        prepared = self.arena.prefetch() if prefetch else None
+        return prepared, dict(account_s=done-start, prefetch_s=time.monotonic()-done, refills=fills,
+                              collect_min_s=min(times), collect_max_s=max(times), slow_rank=times.index(max(times)))
 
     def loop(self):
+        self.prepare()
+        if dist.PIPE:
+            status = self.stream()
+        else:
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="ratings") as worker:
+                status = self.train(worker)
+        self.close(status)
+
+    def prepare(self):
         def stop(*_):
             self.stop = True
 
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
-        flag = self.path / "STOP"
         if dist.MAIN:
-            flag.unlink(missing_ok=True)
+            self.hot.report(self)
+            self.publish("首批准备中")
         dist.wait()
         if not self.evals:
             self.assess()
-        status = "已暂停"
-        limit = self.a.target or math.inf
-        while self.steps < limit:
-            halt, full = self.halt()
-            if halt or full:
-                status = "磁盘空间不足" if full else status
-                break
+
+    def gate(self):
+        """批次边界：返回要停的原因（不停为 None）和热改有没有生效。"""
+        if self.steps >= (self.a.target or math.inf):
+            return "阶段完成", False
+        values = self.hot.poll() if dist.MAIN else None
+        halt, full, switch, change = dist.reduce((
+            self.stop or (self.path / "STOP").exists(), shutil.disk_usage(self.path).free < SPARE,
+            dist.MAIN and os.environ.get("SEER_MANAGED") == "1" and (self.path / "engine.request").exists(), values is not None and values != self.hot.values), "max")
+        if halt or full:
+            return "磁盘空间不足" if full else "已暂停", False
+        if switch:
+            return "准备切换引擎", False
+        if change:
+            self.hot.apply(self, dist.gather(values)[0])
+            if dist.MAIN:
+                self.hot.report(self)
+        return None, bool(change)
+
+    def stream(self):
+        """流水线：采样进程打第 k 批的同时，学习进程学第 k-1 批并记它的账，每批末尾碰一次头。
+        采样用的就是正在更新的那份参数（同一块显存），样本里记的是出招当时的概率，PPO 的比值照样对。
+        退出时已打完、还没学的一批作废。"""
+        parts = held = logs = plan = None
+        apart = ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) if dist.RANK == dist.CLERK else None  # 进化要算三秒多，放到显卡之外的独立进程
+        while True:
+            status, _ = self.gate()
+            if status:
+                return status
             t = time.monotonic()
-            rec, last, games = self.arena.collect(self.agent, self.a.steps, self.updates)
+            m = tally = batch = games = patch = None
+            if apart and logs and C["performance"]["background_evolve"] and self.steps + 1.1 * (self.latest.get("valid") or 1e6) >= self.next_evolve:
+                lib = self.squads  # 用到上一批为止的评分，只替换淘汰的行，不影响正在记的账
+                plan = apart.submit(evolve_apart, dict(next_uid=lib.next_uid, **{k: getattr(lib, k).copy() for k in lib.ARRAYS}), [self.a.seed, self.updates + 1])
+            if dist.ACTS:
+                rec, last, results = self.arena.collect(self.agent, self.a.steps, self.updates)
+                took = time.monotonic() - t
+                batch = self.agent.prepare(rec, last)
+                del rec, last
+                if dist.SEAT == 0:
+                    games = zlib.compress(dump(results), 1) if results else None
+                del results
+            else:
+                took = 0.0
+                if parts:
+                    d = self.agent.join([p["battle"] for p in parts])
+                    picks = self.drafter.join([p["draft"] for p in parts]) if parts[0]["draft"] else None
+                    parts = None
+                    m = self.agent.learn(d, self.steps)
+                    del d
+                    u = time.monotonic()
+                    m["draft"] = self.drafter.learn(picks) if picks else None
+                    m.update(ppo_s=u - t, draft_s=time.monotonic() - u)
+                if dist.RANK == dist.CLERK and logs:
+                    u = time.monotonic()
+                    if plan:
+                        try:
+                            patch = plan.result(timeout=30)
+                        except Exception as e:
+                            print(f"[evolve] 独立进程计算失败，改用同步进化 {e!r}", flush=True)
+                        plan = None
+                    waited = time.monotonic() - u
+                    tally = (*self.score(logs)[:-1], patch), time.monotonic() - u - waited, waited
+            # 碰头：先等本卡学完（上一批样本随即可放），再换战绩、交新样本
+            idle = time.monotonic()
+            m = dist.tell(m)
+            held = None
+            tally = dist.announce(tally, dist.CLERK)
+            if tally:
+                times, fills = self.adopt(tally[0])
+            logs = dist.collect_at((self.arena.log, self.arena.games, took, self.arena.refills), dist.CLERK)
+            if logs:
+                logs = [x for r, x in enumerate(logs) if r in dist.ACTORS]
+            self.arena.log = []
+            met = time.monotonic()
+            give = self.drafter.give(self.steps)
+            parts = dist.hand(dict(battle=batch, draft=give, games=games, pairs=self.arena.pairs if games else None) if dist.ACTS else None)
+            held = batch  # noqa: F841 对方直接读这块显存，下次碰头前不能放
+            if dist.MAIN and parts[0]["games"]:
+                self.arena.pairs = parts[0]["pairs"]
+                self.segment(LOGS[1], parts[0]["games"])
+            if m:
+                now = time.monotonic()
+                m.update(collect_s=max(times), collect_min_s=min(times), collect_max_s=max(times), slow_rank=dist.ACTORS[times.index(max(times))], refills=fills,
+                         account_s=tally[1], evolve_s=tally[2], wait_s=met - idle, hand_s=now - met, learn_s=m["ppo_s"] + m["draft_s"], seconds=now - t, pipe=True)
+                if self.settle(m):
+                    return "连续回滚，待排查"
+            else:
+                self.publish("训练中")
+
+    def train(self, worker):
+        """采样和学习轮流进行，单进程或没开流水线时用。"""
+        prepared = None
+        while True:
+            status, change = self.gate()
+            if status:
+                return status
+            if change:
+                prepared = None
+            t = time.monotonic()
+            hit = prepared is not None
+            rec, last, games = self.arena.collect(self.agent, self.a.steps, self.updates, prepared)
+            prepared = None
             ready_at = time.monotonic()
-            self.account()
+            perf = C["performance"]
+            overlap = dist.WORLD > 1 and perf["overlap"]
+            if overlap:
+                # account 独占 WORLD，到 result() 返回为止，PPO 仅操作独立的子组。
+                # 每局每回合最多两侧计步。只有可能过线才在采样进程预计算，实际过线后才提交。
+                seed = None
+                if dist.PER > 1 and perf["background_evolve"] and self.steps + 2*self.arena.n*self.a.steps*dist.WORLD >= self.next_evolve:
+                    seed = [self.a.seed, self.updates + 1]
+                job = worker.submit(self.account, ready_at - t, perf["prefetch"], seed)
+            else:
+                _, timing = self.account(ready_at - t)
             u = time.monotonic()
             m = self.agent.update(rec, last, self.steps)
             del rec, last
+            battle_done = time.monotonic()
+            if overlap:
+                prepared, timing = job.result()
+            draft_at = time.monotonic()
+            m.update(timing, prefetched=hit, overlap=bool(overlap))
             m["draft"] = self.drafter.update(self.steps)
+            draft_done = time.monotonic()
             self.segment(LOGS[1], games)
-            self.steps += m["valid"]
-            self.updates += 1
             now = time.monotonic()
-            m.update(collect_s=ready_at - t, wait_s=u - ready_at, learn_s=now - u, seconds=now - t)
-            self.latest = m
-            self.rates = [*self.rates, m["valid"] / m["seconds"]][-20:]
-            self.league.prune(k for part in dist.gather({k["opp"] for k in self.arena.matches}) for k in part)
-            if self.updates % 50 == 0:
-                m["gap"] = dist.spread(self.agent.net, self.agent.avg, self.drafter.net, self.drafter.avg)
-            self.event("train", **m)
-            self.bad = self.bad + 1 if m["rollback"] else 0
-            if self.bad >= 5:
-                status = "连续回滚，待排查"
-                break
-            ready = bool(self.league.data["active"])
-            if self.steps >= self.next_eval:
-                self.assess()
-                self.next_eval += C["eval"]["every"] if ready else 500_000
-            if self.steps >= self.next_snap:
-                if ready or self.evals:
-                    self.snapshot()
-                    self.next_snap = self.steps + S["snapshot"]
-                else:
-                    self.next_snap += 500_000
-            if self.steps >= self.next_evolve:
-                new = self.squads.evolve(np.random.default_rng([self.a.seed, self.updates]))  # 各卡用同一串随机数，队伍库才一致
-                self.segment(LOGS[2], [[int(i), k, x.tolist()] for i, k, x in new])
-                self.event("evolve", added=len(new))
-                self.next_evolve += C["evolve"]
-            if self.updates % 80 == 0:  # 约 13 分钟
-                self.checkpoint()
-            self.publish("训练中")
-        if self.steps >= limit:
-            status = "阶段完成"
+            m.update(ppo_s=battle_done-u, draft_s=draft_done-draft_at, log_s=now-draft_done, collect_s=ready_at - t, wait_s=(u - ready_at) + (draft_at - battle_done), learn_s=(battle_done - u) + (now - draft_at), seconds=now - t)
+            # 评测可能改变选人占比，入池改变对手，进化改变背包。检查点只保存未预取的 RNG。
+            if self.steps + m["valid"] >= min(self.next_eval, self.next_snap, self.next_evolve):
+                prepared = None
+            if self.settle(m):
+                return "连续回滚，待排查"
+
+    def settle(self, m):
+        """一批学完之后的例行事：计步、记录、评测、入池、进化、存盘。连续回滚太多次返回 True。"""
+        self.steps += m["valid"]
+        self.updates += 1
+        self.latest = m
+        self.rates = [*self.rates, m["valid"] / m["seconds"]][-20:]
+        self.league.prune(k for part in dist.gather({k["opp"] for k in self.arena.matches}) for k in part)
+        if self.updates % 50 == 0:
+            m["gap"] = dist.spread(self.agent.net, self.agent.avg, self.agent.slow, self.drafter.net, self.drafter.avg)
+        self.event("train", **m)
+        self.bad = self.bad + 1 if m["rollback"] else 0
+        if self.bad >= 5:
+            return True
+        ready = bool(self.league.data["active"])
+        if self.steps >= self.next_eval:
+            self.assess()
+            self.next_eval += C["eval"]["every"] if ready else 500_000
+        if self.steps >= self.next_snap:
+            if ready or self.evals:
+                self.snapshot()
+                self.next_snap = self.steps + S["snapshot"]
+            else:
+                self.next_snap += 500_000
+        if self.steps >= self.next_evolve:
+            started = time.monotonic()
+            background = self.planned_evolution is not None
+            if background:
+                new = self.squads.commit_evolution(self.planned_evolution)
+            else:
+                new = self.squads.evolve(np.random.default_rng([self.a.seed, self.updates]))
+            self.segment(LOGS[2], [[int(i), k, x.tolist()] for i, k, x in new])
+            self.event("evolve", added=len(new), background=background, apply_s=time.monotonic()-started)
+            self.next_evolve += C["evolve"]
+        self.planned_evolution = None
+        if self.updates % 80 == 0:  # 约 13 分钟
+            self.checkpoint()
+        self.publish("训练中")
+        if dist.MAIN:
+            (self.path / "engine.pending").unlink(missing_ok=True)
+        return False
+
+    def close(self, status):
+        if status == "阶段完成":
             self.snapshot()
             self.assess()
         self.checkpoint()
         self.publish(status)
         self.event("end", status=status)
+        if dist.MAIN and status == "准备切换引擎" and not (self.path / "STOP").exists():
+            os.replace(self.path / "engine.request", self.path / "engine.ready")
 
 
 def main():
@@ -386,7 +575,7 @@ def main():
     p.add_argument("--quick-eval", action="store_true", help="仅用于测试，以每类两对阵容评测")
     a = p.parse_args()
     if a.quick_eval:
-        C["eval"].update(pairs=2, future=2, fresh=2, draft=2, resamples=50)
+        C["eval"].update(pairs=2, future=2, fresh=2, draft=2, resamples=50, seeds=1)
     require(a.envs % 2 == 0, "envs 需要为偶数")
     marker = a.out / "quick-eval"
     if a.resume:
@@ -403,16 +592,31 @@ def main():
     if a.device == "cuda":
         free, total = torch.cuda.mem_get_info()
         require(torch.cuda.is_bf16_supported() and free > (8 if dist.PER == 1 else 4) * 2**30, "显存不足或不支持 BF16")
+        if dist.PIPE:  # 到上限时先清缓存再报错，免得各进程的缓存一起把显存撑满
+            torch.cuda.set_per_process_memory_fraction(0.265 if dist.LEAD else 0.62 / (dist.PER - 1))
         if dist.PER == 1:  # 一卡多进程时，学习进程要合并样本，占得比别人多，不设上限
             torch.cuda.set_per_process_memory_fraction(min(0.9, (free - 1.2 * 2**30) / total))
     throttle.enabled = a.device == "cuda"
     run = Run(a)
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
         run.loop()
     except Exception as e:
         run.event("failure", error=f"{type(e).__name__}: {e}"[:300])
         run.publish("异常停止")
         raise
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+    if dist.PER > 1:
+        torch.cuda.synchronize()
+        if not dist.LEAD:
+            # 采样进程先释放学习进程的共享参数，再允许学习进程退出。
+            del run
+        gc.collect()
+        dist.wait()
+        torch.cuda.ipc_collect()
+        dist.wait()
     dist.stop()
 
 

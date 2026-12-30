@@ -1,4 +1,4 @@
-
+// 第 6 批 A 组：见 docs/分工/第6批_说明.md。自定义编号 5400～5499。依据和近似见 docs/近似/e1.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -41,6 +41,7 @@ enum : int {
   X_ARC = 5434,        // 虚饰弧光（挂在对手精灵上，下场保留）：a0=累计值
   X_LOKI_IMM = 5435,   // 洛基：己方本回合免疫对手的攻击
   X_LOKI_CURSE = 5436, // 1798：a3=判定回合
+  X_BOND_RECOIL = 5437, // 缔笙：被禁疗者下次实际行动结束时结算的真伤
   X_CUT_ONCE = 4700,   // fx_b3：下 n 次受到的攻击伤害减少 a0%
   X_NOATK = 4730,      // fx_b3：对手攻击技能无法造成伤害且命中效果失效
 };
@@ -59,11 +60,15 @@ inline Timed& side_mark(B& b, int side, int eid, int v = 0) { Timed& t = mark_fx
 // 血月、寒月的持有方；-1 表示还不属于任何一方
 inline int moon_of(B& b, int eid) { for (int s = 0; s < 2; s++) if (find_fx(b, s, eid)) return s; return -1; }
 inline bool moon_has(B& b, int side, int eid) { return find_fx(b, side, eid) != nullptr; }
-void moon_move(B& b, int eid, int to) {
+constexpr i16 MOON_LOCKED = 30000;
+void moon_move(B& b, int eid, int to, bool direct = false) {
   const int from = moon_of(b, eid), w = eid == X_BLOOD; if (to < 0) to = from;
-  const Timed* c = to < 0 ? nullptr : find_fx(b, to, X_MOONCTL); if (!c || b.turn <= c->a[w]) return;
+  const Timed* c = to < 0 ? nullptr : find_fx(b, to, X_MOONCTL);
+  if (!c || c->a[w] == MOON_LOCKED) return;
+  if (direct ? from != opp(to) : b.turn <= c->a[w]) return;
   if (from != to) { if (from >= 0) del_fx(b, from, *find_fx(b, from, eid)); side_mark(b, to, eid); TR("    [%d] 获得%s", to, w ? "血月" : "寒月"); }
-
+  if (direct) return;  // 2578 只改归属，不受月亮自动转移的三回合暂停影响，也不重置其期限
+  // “本条效果失效”：两个月亮各锁各的；每次执行完（没换边也算）只要在同一方，自己就停接下来 3 回合（2026-12-28 实战  全局 70 多步逐回合吻合）
   if (moon_has(b, to, X_BLOOD) && moon_has(b, to, X_COLD)) for (int s = 0; s < 2; s++) if (Timed* k = find_fx(b, s, X_MOONCTL)) k->a[w] = std::max<i16>(k->a[w], (i16)(b.turn + 3));
 }
 inline int pp_lost(B& b) {                                                           // 双方在场精灵当前已损失的技能 PP 总和
@@ -96,11 +101,15 @@ inline bool carries(B& b, int me, int skill_id) {                               
 
 bool is_attr_sealed(B& b, int side);                                                   // fx_a4
 // ═════════════════ 月冕 4147（魂印 2110；cv50899873） ═════════════════
+void take_opposing_moons(B& b, int me) {
+  moon_move(b, X_COLD, me, true);
+  moon_move(b, X_BLOOD, me, true);
+}
 FX_ON(X_MOONCTL, H_ROUND_START, H_NEW_END, H_ST_OUT) {
   const int x = P(b, 0).hp, y = P(b, 1).hp;
   if (h == H_ROUND_START) moon_move(b, X_COLD, x == y ? -1 : x < y ? 0 : 1);              // 寒月：回合开始时到在场体力较低的一方
   else if (h == H_NEW_END) moon_move(b, X_BLOOD, x == y ? -1 : x > y ? 0 : 1);            // 血月：回合结束时到较高的一方
-  else if (b.st.tgt == me && b.st.src != me && b.st.pct >= 0 && b.st.pct <= 50 && moon_has(b, me, X_COLD)) b.st.pct = 0;
+  else if (b.st.src == me && b.st.tgt != me && b.st.pct >= 0 && b.st.pct <= 50 && moon_has(b, me, X_COLD)) b.st.pct = 0;
 }
 SOULMARK(2110, hooks({H_GAME_START, H_PRIO, H_DOWN, H_AFTER, H_BATTLE_END}), sm_2110, hooks({H_GAME_START}), hooks({H_AFTER})) {
   const int o = opp(me);
@@ -125,7 +134,7 @@ SOULMARK(2110, hooks({H_GAME_START, H_PRIO, H_DOWN, H_AFTER, H_BATTLE_END}), sm_
     } break;
   }
 }
-FX_USE(2507) { if (moon_has(b, opp(me), X_BLOOD) && moon_has(b, opp(me), X_COLD)) for (int s = 0; s < 2; s++) if (Timed* k = find_fx(b, s, X_MOONCTL)) k->a[0] = k->a[1] = 30000; }   // 本场战斗不再转移
+FX_USE(2507) { if (moon_has(b, opp(me), X_BLOOD) && moon_has(b, opp(me), X_COLD)) for (int s = 0; s < 2; s++) if (Timed* k = find_fx(b, s, X_MOONCTL)) k->a[0] = k->a[1] = MOON_LOCKED; }   // 本场战斗不再转移
 FX_WHILE(539, H_PRIO, H_POWER) { if (!has_up(b, opp(me))) return; if (h == H_PRIO) b.prio[me] += 1; else if (b.cx.atk == me) b.cx.power = (i16)(b.cx.power * 2); }
 FX_USE(1633) {                                                                        // 体力百分比对调；对调后自身较高则令对手异常 a1
   const int o = opp(me); Pet& x = P(b, me); Pet& y = P(b, o);
@@ -196,8 +205,15 @@ SOULMARK(1605, hooks({H_ROUND_START, H_PRE, H_DOWN, H_PINK_IN, H_HEAL_IN, H_ST_T
     case H_PRE: if (on && my_atk(b, me) && p.w[1] == b.turn) b.ign_up[o] |= 1 << DEF | 1 << SPD; break;
     case H_DOWN: if (on && p.w[2] >= 3 && foe_atk(b, me)) dmg_cut(b, 30); break;
     case H_PINK_IN: if (on && p.w[2] >= 5 && b.pk.src == o) b.pk.amt -= b.pk.amt * 30 / 100; break;
-    case H_HEAL_IN:                                                                     // 只算对手自己行动流程内的恢复；反噬按原本恢复量
-      if (on && p.w[2] >= 7 && b.hl_tgt == o && b.acting == o && b.cx.on) { b.heal_block = 1; true_dmg(b, me, o, b.ev / 3); }
+    case H_HEAL_IN:                                                                     // opus892753688858198024、作者 237427624848：封至回合扣减点
+      if (on && b.hl_tgt == o && p.w[2] >= 7 && !b.ticked && (p.w[0] == b.turn || p.w[1] == b.turn)) {
+        b.heal_block = 1;
+        if (b.ev >= 3) {
+          Timed* t = find_fx(b, o, X_BOND_RECOIL);
+          if (!t) t = &mark_fx(b, o, X_BOND_RECOIL, TF_KEEP);
+          t->a[0] = (i16)std::min(30000, t->a[0] + b.ev / 3);
+        }
+      }
       break;
     case H_ST_TRY: if (on && p.w[0] == b.turn) b.st.immune = 1; break;
     case H_BATTLE_END: {
@@ -207,6 +223,13 @@ SOULMARK(1605, hooks({H_ROUND_START, H_PRE, H_DOWN, H_PINK_IN, H_HEAL_IN, H_ST_T
       if (now >= was) heal_frac(b, me, 1, 3);
     } break;
   }
+}
+// 被控、用药和跳过也会收到 H_ACT_END，只有实际出手才结算。记录跟着被禁疗者。
+FX_ON(X_BOND_RECOIL, H_ACT_END) {
+  if (!b.s[me].acted) return;
+  const int amount = t.a[0];
+  del_fx(b, me, t);
+  true_dmg(b, opp(me), me, amount);
 }
 FX_USE(1817) { if (dispel(b, me, opp(me))) next_fx(b, me, X_MUSTFIRST, 1); }
 FX_ON(X_MUSTFIRST, H_FIRST) { if (b.s[me].chose) must_first(b, me, 2); }
@@ -328,7 +351,8 @@ SOULMARK(1729, hooks({H_ROUND_START, H_BATTLE_END}), sm_1729) {
   if (h == H_ROUND_START) {
     pp_sub_all(b, me, 1); pp_sub_all(b, o, 1);
     const int v = 5 * pp_lost(b); Side& s = b.s[me];
-    add_shield(b, me, std::min(v, 500 - s.shield)); add_cover(b, me, std::min(v, 500 - s.cover));
+    // 同一来源的护盾、护罩是换成新值，不叠在旧的上面（：盾 85→140、140→195，引擎叠成 225、335）
+    if (const int n = std::min(v, 500); n > 0 && p.hp > 0) { s.shield = s.cover = 0; add_shield(b, me, n); add_cover(b, me, n); }
     return;
   }
   if (p.hp <= 0) return;
@@ -620,7 +644,7 @@ static void bdw_appear(B& b, int me, Pet& p) {
   TR("    [%d] 激活%s领域", me, k == 1 ? "机械" : "次元");
   if (p.w[1]) p.w[0] = b.turn;
 }
-SOULMARK(1580, hooks({H_APPEAR, H_PRE, H_USE_END, H_CAP, H_HEAL_IN, H_BATTLE_END}), sm_1580, 0, hooks({H_HEAL_IN})) {
+SOULMARK(1580, hooks({H_APPEAR, H_PRE, H_USE_END, H_CAP, H_HEAL_IN, H_BATTLE_END}), sm_1580, 0, hooks({H_HEAL_IN})) {   // 次元领域在它被打倒的那一下仍挡住吸血（ 第 1 局第 13 步）
   const int o = opp(me); const int f = bdw_field(b, me);
   switch (h) {
     case H_APPEAR: p.w[1] = b.s[me].switched; bdw_appear(b, me, p); break;
@@ -648,7 +672,7 @@ SOULMARK(1580, hooks({H_APPEAR, H_PRE, H_USE_END, H_CAP, H_HEAL_IN, H_BATTLE_END
 }
 FX_WHILE(2539, H_MASK) { if (b.ev == me && bdw_field(b, me)) b.mk_free[me] = 1; }
 FX_USE(2539) {}                                                                       // 被动部分见上与魂印 1580
-FX_WHILE(1666, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)rnd(b, a[0], bdw_field(b, me) ? a[2] : a[1]); }
+FX_WHILE(1666, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], bdw_field(b, me) ? a[2] : a[1]); } }
 FX_USE(2540) {
   const int k = (b.prio[me] == a[0]) + (b.prio[opp(me)] == a[0]);
   if (k) next_fx(b, me, BK_FOE_PRIO, a[1], {k * a[2]}, 2540);
@@ -726,7 +750,7 @@ SOULMARK(1668, hooks({H_APPEAR, H_PRIO, H_PRE, H_UP, H_USE_END}), sm_1668, 0, ho
       break;
   }
 }
-FX_USE(547) { inflict(b, me, opp(me), a[0], 100, a[1]); mark_st(b, me, a[0], a[1]); }
+FX_USE(547) { inflict(b, me, opp(me), a[0], 100, a[1]); mark_st(b, me, a[0], a[1]); }      // 自己那一份也过自己的免疫、反弹：有免疫时没有（，），有反弹时弹给对手、回合数重新随机
 
 // ═════════════════ 洛基 4361（魂印 2055；cv45123376） ═════════════════
 // p.v[0]=堕恶神祇层数（下场保留），p.v[1]=重置层数；p.w[0]=回合盔检测的最后回合号，p.w[1]=异常转流血生效的回合号
@@ -777,7 +801,7 @@ FX_ON(X_LOKI_IMM, H_VALID) {
   for (int i = 0; i < b.s[o].nfx; i++) if (b.s[o].fx[i].eid == X_ARC) del_fx(b, o, b.s[o].fx[i]);
   Side& sd = b.s[me]; for (int i = 0; i < sd.n; i++) if (i != sd.act && sd.pet[i].sm == 2055) sd.pet[i].v[0] = sd.pet[i].v[1];
 }
-FX_WHILE(1795, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)(a[0] + a[1] * P(b, me).v[0]); }
+FX_WHILE(1795, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)(a[0] + a[1] * P(b, me).v[0]); } }
 FX_USE(1796) { const int v = frac(b, opp(me), a[0], 100); if (P(b, me).v[0] >= a[1]) true_dmg(b, me, opp(me), v); else pct_dmg(b, me, opp(me), v); }
 FX_USE(1797) { kill_fx(b, me, 1797, {a[0]}); }
 FX_ON(1797, H_KILL) { Pet& p = P(b, me); p.v[1] = (i16)std::min(3, p.v[1] + t.a[0]); }

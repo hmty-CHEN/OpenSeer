@@ -1,4 +1,4 @@
-"""对照机制解析做的修正：每条一个场景，编号即该表的 #。"""
+"""对照机制解析做的修正（docs/核对/机制解析_B.md）：每条一个场景，编号即该表的 #。"""
 from seer_env import *
 from seer_env import custom_skill
 from seer_env.data import TRAITS
@@ -17,18 +17,18 @@ def test_01_1967_reset_on_leave():
     for k, v in ((0, 2), (1, 1), (3, 1)): b.set('v', v, 0, -1, k)
     b.step(6, N); assert [b.get('v', 0, 0, k) for k in (0, 1, 3)] == [0, 0, 0]
 
-def test_1967_pct_before_skill_effects():
+def test_1967_pct_before_skill_effects():                                                     # ：先附加（被弹粉弹回），技能的消回合后生效
     b = own(1967, [S((889, 1))], fsk=[NOP]); b.op('turns_fx', 1, 1818, 3); b.step(0, N); assert b.hp(1) == b.hp(1, 0) and not b.fx(1, 1818) and '反弹百分比伤害' in b.full
 
 
 def test_1967_pct_before_foe_submit_on_hit():
-    """规则回归测试。"""
+    """152056 第 1 局第 25 步：对手“命中时令其臣服”（2615）晚于盖亚“使用技能时附加 1/6”，这一下百分比伤害照打，臣服之后的才打不出。"""
     b = own(1967, [hit(power=100)], fsk=[NOP]); b.op('turns_fx', 1, 2615, 3, 0, 31); b.step(0, N)
     assert b.status(0, '臣服') > 0 and '受到百分比伤害' in b.full and b.full.index('受到百分比伤害') < b.full.index('进入臣服')
 
 
 def test_985_leaves_with_user():
-    """规则回归测试。"""
+    """152056 第 1 局第 27～28 步：“吸取成功则下 n 回合对手属性技能无效”跟着使用者，换下就没了。"""
     b = own(410, [S((985, 2))], fsk=[NOP], team=(0,)); b.op('boost', 1, 0, 1); b.step(0, N); assert b.fx(0, 478)
     b.step(6, N); assert not b.fx(0, 478)
 
@@ -56,7 +56,7 @@ def test_41_2079_typed_damage_locked():
 
 def test_43_2079_king_fifth():
     me = tid(109); weak = next(t for t in range(1, 20) if 0 < mul(t, me) < 1); even = next(t for t in range(1, 20) if mul(t, me) == 1)
-    for effs, cap in ((((760,),), 250), ((), 250)):
+    for effs, cap in ((((760,),), 250), ((), 250)):                                 # “微弱变普通”不算进第五技能的系数（ 第 1 局第 14、17、19、20 步）
         b = own(2079, fsk=[hit(power=900, type=even), NOP, NOP, NOP, S(*effs, cat='物理', power=10, type=weak)]); b.step(N, 0); assert lost(b, 0) == cap, effs
 
 

@@ -1,9 +1,9 @@
-"""赛尔号 6v6 对战引擎的 Python 接口。"""
+"""赛尔号 6v6 对战引擎的 Python 接口。快速上手见 engine/README.md，字段见 engine/docs/接口.md。"""
 from ._lib import N_EQUIP, ROOT as _root, TITLE0, lib as _l
 from .batch import A_FLEE, A_ITEM, A_PASS, A_SKILL, A_SWITCH, BatchEnv, N_ACT
 from .data import GEMS, PETS, SPEC_N, ST, ST_CLASS, TRAITS, TYPES, TZ, counter_names, counter_rows, custom_skill, SKILL_INDEX, SKILL_NAMES, implemented, tail_pets, soulmark_items, king, pet_table, skill_effects, skill_table, spec, team, type_chart
 from .debug import Battle
-from .gear import MARKS, META_SUITS, NATURES, STYLES, SUITS, TIERS, TITLES, VISORS, battle_panel, best_marks, check_marks, default_build, full_res, geared_teams, loadout, panel, random_build, random_gems, random_res, res_cost, user_builds
+from .gear import MARKS, META_SUITS, NATURES, STYLES, SUITS, TIERS, TITLES, VISORS, battle_panel, best_marks, check_marks, default_build, full_res, geared_teams, loadout, panel, random_build, random_gems, is_varied, random_res, res_cost, user_builds
 from .moves import PERFECT, STONE_TYPES, check_moves, default_moves, learnable, move_name, random_moves, random_stone, stone, to_move
 from .bots import Greedy, play, random_bot
 from .rules import POOLS, PVP_TRAITS, DraftBatch, check_team, random_lists, random_teams

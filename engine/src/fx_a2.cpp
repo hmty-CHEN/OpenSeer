@@ -1,6 +1,7 @@
 // 第2批 A：天启帝君、圣光格劳瑞、乔列尼德、空元行者、伽玛星魂、芳馨·茉蕊儿、圣光灵神SP、启灵元神、讳迹·米修莉、妙时天女、冰魄·柯尔德、梅赫维特。
-
+// 自定义编号 4400～4499（觉醒魂印在文件末尾）。近似和未做到的内容见 docs/近似/a2.md。
 #include "seer.h"
+#include "hero_vow.h"
 namespace seer {
 namespace {
 enum : int {
@@ -109,11 +110,11 @@ SOULMARK(849, hooks({H_APPEAR, H_PINK_IMM, H_ST_TRY, H_UP, H_DOWN, H_AFTER, H_DI
     case H_UP: if (my_atk(b, me)) b.cx.up += 10 * n_dead(b, me); break;       // 帝君之阵
     case H_DOWN: if (foe_atk(b, me)) b.cx.down += 10 * n_dead(b, me); break;
     case H_AFTER:
-      if (b.cx.atk == me) { const int n = n_alive(b, o) - (P(b, o).hp > 0); if (n > 0) { const int v = heal(b, me, frac(b, me, n, 10)); if (v > 0) pct_dmg(b, me, o, v); }    }
+      if (b.cx.atk == me) { const int n = n_alive(b, o) - (P(b, o).hp > 0); if (n > 0) { const int v = heal(b, me, frac(b, me, n, 10)); if (v > 0) pct_dmg(b, me, o, v); }   /* 按实际恢复的量：满体力时没有附加伤害（ 第 3 局第 3、4 步） */ }
       break;
     case H_DISPEL_TRY: if (n_alive(b, me) == 1) b.deny = 1; break;            // 帝君之威
     case H_HEAL_IN: if (b.hl_tgt == o && b.acting == o && b.cx.on && n_alive(b, o) == 1) b.heal_block = 1; break;
-    case H_DEFEATED: if (chance(b, 30)) { const int i = rand_bench(b, o); if (i >= 0) bench_hurt(b, me, o, i, 30000, 0); } break;   // 帝君之殒
+    case H_DEFEATED: if (hero_roll(b, p, 30)) { const int i = rand_bench(b, o); if (i >= 0) bench_hurt(b, me, o, i, 30000, 0); } break;   // 帝君之殒
     case H_KILL: break;
   }
 }
@@ -222,7 +223,7 @@ static void poem_act(B& b, int me, Pet& p) {                                    
   switch (eid) {
     case 2086: cond = p.w[0] == 1; break;                  // 未命中、被次数盔或闪避挡下才算；被封属性、封攻击、封技能、封效果都不补偿（opus881360154234191936）
     case 2087: cond = !p.w[0] && is_ctrl(b, o); break;     // 其余都要求所选技能的效果生效（官方描述；opus881360154234191936）
-    case 2088: cond = !p.w[0]; break;
+    case 2088: cond = !p.w[0]; break;                      // 描述写“若对手处于回合类效果”，实战 7 次全部触发，其中 3 次对手身上没有（、，最后一次对手刚换上场）
     case 2089: cond = !p.w[0] && acted_first(b, me); break;
     case 2090: cond = !p.w[0]; break;
   }
@@ -249,14 +250,14 @@ static void poem_act(B& b, int me, Pet& p) {                                    
 SOULMARK(1791, hooks({H_ROUND_START, H_PRIO, H_PRE, H_MASK, H_ONHIT, H_AFTER, H_USE_END, H_ACT_END, H_KILL, H_KILL2, H_UP, H_DOWN, H_LETHAL, H_ST_TRY, H_TURN_END, H_BATTLE_END, H_ENTER}),
          sm_1791, hooks({H_ROUND_START, H_TURN_END, H_BATTLE_END, H_ENTER})) {
   const int o = opp(me); const bool on = on_field(b, me, p); Side& s = b.s[me];
-
+  // 空元之录：阵亡的场下精灵消逝转化为诗章。己方死亡换人后立刻结算，不等下一回合开始（ 第 34/39 步、）；对手换人时不结算
   if (h == H_ROUND_START || h == H_TURN_END || h == H_BATTLE_END || h == H_ENTER) {
     for (int sd = 0; sd < 2; sd++) for (int i = 0; i < b.s[sd].n; i++) {
       Pet& q = b.s[sd].pet[i]; if (i == b.s[sd].act || !q.dead || q.gone) continue;
       vanish(b, sd, i); poem_add(p, 1);
       const int g = std::min(q.hpmax / 10, p.hpmax / 10);
       p.hpmax0 = (i16)(p.hpmax0 + g);                                         // 永久增加：内核下场时会把上限压回 hpmax0，须一并改
-      if (on) add_hpmax(b, me, g); else p.hpmax = (i16)(p.hpmax + g);
+      if (on) add_hpmax(b, me, g); else p.hpmax = (i16)(p.hpmax + g);   // 只加上限，不加当前体力（2026-12-28 实战录像）
       TR("    [%d] 空元之录：消逝一只阵亡精灵，诗章 %d，体力上限 +%d", me, p.v[0], g);
     }
   }
@@ -466,10 +467,10 @@ static void banish(B& b, int me) {                                              
   for (; k > 0; k--) { const int j = rnd(b, c); m |= 1 << l[j]; l[j] = l[--c]; }
   q.banish = (u8)m; add_fx(b, opp(me), X_BANISH, -1, -1, TF_SIDE | TF_MARK, {m});
 }
-SOULMARK(1246, hooks({H_APPEAR, H_ROUND_START, H_ST_TRY, H_DROP_TRY, H_OPP_ENTER, H_BATTLE_END, H_TURN_END}), sm_1246, hooks({H_APPEAR, H_OPP_ENTER, H_BATTLE_END}), hooks({H_OPP_ENTER, H_BATTLE_END})) {
+SOULMARK(1246, hooks({H_APPEAR, H_ROUND_START, H_ST_TRY, H_DROP_TRY, H_OPP_ENTER, H_BATTLE_END, H_TURN_END}), sm_1246, hooks({H_APPEAR, H_OPP_ENTER, H_BATTLE_END}), hooks({H_OPP_ENTER, H_BATTLE_END})) {   // 神印写的是“在出战背包时”，不要求存活：阵亡后照样生效，消逝了才没有（2026-12-28 实战 ）
   const int o = opp(me); const bool on = on_field(b, me, p); Side& s = b.s[me];
   switch (h) {
-    case H_APPEAR:
+    case H_APPEAR:                                                             // 神照：第 1 回合开始时才给，选招时还看不到
       if (s.act == 0 && P(b, me).enters == 1 && (on || !bench_ally(b, me))) add_shield(b, me, p.hpmax * 30 / 100);   // 神照
       break;
     case H_ROUND_START:
@@ -480,7 +481,7 @@ SOULMARK(1246, hooks({H_APPEAR, H_ROUND_START, H_ST_TRY, H_DROP_TRY, H_OPP_ENTER
     case H_DROP_TRY: if (on && p.w[0] && !b.ticked) b.deny = 1; break;
     case H_TURN_END: p.w[0] = 0; break;
     case H_OPP_ENTER:                                                          // 神印
-      if (p.dead && s.in_turn == b.turn && s.pet + s.prev == &p) break;
+      if (p.dead && s.in_turn == b.turn && s.pet + s.prev == &p) break;         // 刚阵亡、这回合才补位：对手同时换人不算
       if (voluntary(b, o)) { Timed* t = find_fx(b, o, X_SHENYIN); if (t) { t->a[0] = (i16)std::min(3, t->a[0] + 1); t->a[1] = 1; } else mark_fx(b, o, X_SHENYIN, TF_KEEP, {1, 1}); }
       break;
     case H_BATTLE_END: {
@@ -489,7 +490,7 @@ SOULMARK(1246, hooks({H_APPEAR, H_ROUND_START, H_ST_TRY, H_DROP_TRY, H_OPP_ENTER
     } break;
   }
 }
-FX_WHILE(1500, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)rnd(b, a[0], has_shield(b, me) ? a[2] : a[1]); }
+FX_WHILE(1500, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], has_shield(b, me) ? a[2] : a[1]); } }
 FX_USE(1529) { if (clear_up(b, me, opp(me))) true_dmg(b, me, opp(me), a[0]); }
 FX_USE(1536) { boost_all(b, me, cnt_of(b, opp(me), X_SHENYIN) || find_fx(b, opp(me), X_SHENYIN) ? a[0] * 2 : a[0]); }
 FX_WHILE(1532, H_POWER) { if (b.cx.atk == me && !find_fx(b, opp(me), X_SHENYIN)) b.cx.must_crit = 1; }
@@ -837,8 +838,8 @@ SOULMARK(2121, hooks({H_ENTER, H_APPEAR, H_ROUND_START, H_PRE, H_AFTER, H_BATTLE
       const int n = p.v[0]; rongguang_add(b, o, n); for (int i = 0; i < 3; i++) p.w[i] = (i16)std::min(6, p.w[i] + n);              // 次数可叠加，最多 6
     } break;
     case H_ROUND_START: p.w[3] = 0; break;
-    case H_ST_IN: if (b.st.id == S_PARA && b.st.tgt == me && !b.ending) p.w[3] = 1; break;
-    case H_PRE:
+    case H_ST_IN: if (b.st.id == S_PARA && b.st.tgt == me && !b.ending) p.w[3] = 1; break;   // “回合结束时”才附上的麻痹已经错过判断（实战 ）
+    case H_PRE:                                                               // 对手“使用技能时”：早于这一招自己的效果，挡不进刚开的免疫、反弹（节点 101）
       if (b.cx.atk == o) {
         if (b.cx.cat != ATTR && p.w[0] > 0) {
           p.w[0]--; Pet& q = P(b, o); const u64 m = q.stmask & ~ST_ATTACH; int t = 0; for (int i = 0; i < N_STATUS; i++) if (m >> i & 1) t = std::max<int>(t, q.status[i]);
@@ -896,7 +897,7 @@ SOULMARK(2005, hooks({H_APPEAR, H_ROUND_START, H_PRIO, H_SPEED, H_HIT, H_XDMG, H
     case H_XDMG: if (b.xd.tgt == me && (p.w[7] & 8)) b.xd.amt -= b.xd.amt / 2; break;   // 非真实伤害减少：特殊二段和属性直接伤害都减（作者 2026-07-05）
     case H_PRE:
       if (foe_atk(b, me) && p.w[4] > 0) { p.w[4]--; p.w[7] |= 8; }
-      if (my_atk(b, me) && p.w[2] > 0) dispel(b, me, o);
+      if (my_atk(b, me) && p.w[2] > 0) dispel(b, me, o);   // 出手时就消，先于命中判定：对手的“闪避攻击”回合效果拦不住它（实战 ）
       break;
     case H_POWER:
       if (my_atk(b, me)) {
@@ -950,7 +951,7 @@ SOULMARK(1825, hooks({H_ROUND_START, H_CAP, H_ST_TRY, H_DROP_TRY, H_PINK_OUT, H_
 }
 FX_ON(4445, H_ENTER) {
   const int n = t.a[0]; del_fx(b, me, t);
-  add_shield(b, me, 500); add_cover(b, me, 500); add_hpmax(b, me, 500);
+  add_shield(b, me, 500); add_cover(b, me, 500); add_hpmax(b, me, 500);                // 只给临时上限，不回体力（原文；2026-12-28 实战 827 仍是 827）
   add_fx(b, me, X_BLESS, 1 + n, -1, TF_KEEP, {1});
 }
 FX_ON(4446, H_ST_TRY, H_ENTER, H_LEAVE, H_EXPIRE) {

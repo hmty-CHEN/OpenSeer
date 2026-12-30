@@ -39,12 +39,12 @@ def test_2110_moons_transfer_and_lock():
     assert b.fx(0, COLD) and b.fx(1, BLOOD) and not b.fx(0, BLOOD) and not b.fx(1, COLD)
     b.set_hp(1, 100); b.set_hp(0, 900); b.step(N, N)                   # 寒月转到 1，与血月同侧：锁的是寒月，血月回合末照样转走
     assert b.fx(1, COLD) and b.fx(0, BLOOD)
-    for _ in range(3):
+    for _ in range(3):                                                 # 之后 3 回合不再转移
         b.set_hp(0, 100); b.set_hp(1, 1000); b.step(N, N); assert b.fx(1, COLD) and b.fx(1, BLOOD)
     b.set_hp(0, 100); b.set_hp(1, 1000); b.step(N, N); assert b.fx(0, COLD)
 
 
-def test_2110_moons_lock_separately():
+def test_2110_moons_lock_separately():                                    # ：血月回合末转来同侧，只锁血月；寒月下回合开始照样转走
     b = own(2110, fsk=[NOP]); b.set_hp(0, 500); b.step(N, N); assert b.fx(0, COLD) and b.fx(1, BLOOD)
     b.set_hp(0, 900); b.set_hp(1, 1000); b.op('count_fx', 1, COLD, 1); b.set('icon', 0, 0, -1, COLD); assert not b.fx(0, COLD) and b.fx(1, COLD)
     b.set_hp(0, 900); b.set_hp(1, 1000); b.step(N, N); assert b.fx(0, COLD)                                          # 血月没换边、寒月已走：都没锁
@@ -52,7 +52,7 @@ def test_2110_moons_lock_separately():
     b.set_hp(0, 900); b.set_hp(1, 900); b.step(N, N); assert b.fx(1, COLD) and b.fx(0, BLOOD)                       # 持平不转移
 
 
-def test_2110_lock_renews_without_moving():
+def test_2110_lock_renews_without_moving():                               # ：没换边但在同一方，也重新停 3 回合
     b = own(2110, fsk=[NOP]); b.set_hp(0, 1000); b.set_hp(1, 900); b.step(N, N); assert b.fx(1, COLD) and b.fx(0, BLOOD)
     give_moon(b, 1, BLOOD); b.set('icon', 0, 0, -1, BLOOD); b.set_hp(0, 1000); b.set_hp(1, 900); b.step(N, N)         # 寒月执行：没换边、同侧 → 锁 3 回合；血月回合末转回 0
     for _ in range(3): b.set_hp(0, 100); b.set_hp(1, 1000); b.step(N, N); assert b.fx(1, COLD)
@@ -363,12 +363,12 @@ def test_1729_round_start():
     b = own(1729, [NOP, NOP], fsk=[NOP]); b.step(N, N)
     n = 2 * 1 + 1; assert b.get('shield', 0) == 5 * n and b.get('cover', 0) == 5 * n           # 己方 2 个技能、对方 1 个各损失 1 点
     for _ in range(3): b.step(N, N)
-    assert b.get('shield', 0) == 5 * (3 + 6 + 9 + 12)
+    assert b.get('shield', 0) == 5 * (4 * n)                                             # 换成新值、不叠加（：85→140→195）
 
 
 def test_1729_cap():
     b = own(1729, [NOP] * 5, fsk=[NOP] * 5)
-    for _ in range(8): b.step(N, N)
+    for _ in range(12): b.step(N, N)
     assert b.get('shield', 0) == 500 and b.get('cover', 0) == 500
 
 

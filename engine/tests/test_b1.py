@@ -142,9 +142,9 @@ def test_2292():
     assert lost(b, 1) == 1000 * 150 // 100 + 3000 // 6            # 反馈最高为自身最大体力 150%
     b = mk(4766, [S(0, [(2292, 150)])], fsk=[nop()]); b.set('v', 200, 0, -1, 2); b.step(0, N)
     assert lost(b, 1) == 200 + 1000 // 6                        # 固伤 200 + 魂印百分比
-    # 逆转后：抵挡改为以百分比伤害反弹
+    # 逆转后：抵挡改为以百分比伤害反弹，攻击伤害照常受到（实战 ）
     b = mk(4766, [nop()], fsk=[hit(100)]); b.set('v', 1, 0, -1, 1); b.step(0, 0)
-    assert b.hp(0) == 1000 and lost(b, 1) == base(100) + 1000 // 6
+    assert lost(b, 1) == base(100) + 1000 // 6 and '受到攻击伤害' in b.log, b.log
 
 
 def test_567():
@@ -900,7 +900,7 @@ def test_1012():
 
 
 def test_power_after_steal():
-    """规则回归测试。"""
+    """“每处于 1 种提升威力 +20”等按场况改威力的效果，在同一招前面的吸强、消强之后才算，初伤也用那时的能力等级重算（152056 第 5 局极渊·荡世：吸 5 项后打出 1954）。"""
     def one(fx, mine, foe):
         b = mk(0, [S(0, fx, cat='物理', power=100)], fsk=[nop()])
         b.set('hpmax', 9000, 1); b.set_hp(1, 9000); b.set_stages(0, mine); b.set_stages(1, foe); b.step(0, N); return 9000 - b.hp(1)
@@ -913,7 +913,7 @@ def test_power_after_steal():
 def test_1679():
     b = mk(0, [S(0, [(1679, 400, 100, BLEED, 3)], cat='物理', power=350)]); b.step(0, N); assert b.status(1, '流血') > 0 and lost(b, 1) == base(350)
     b = mk(0, [S(0, [(1679, 400, 100, BLEED, 3)], cat='物理', power=100)]); b.set_hp(0, 500); b.step(0, N)
-    assert b.status(1, '流血') == 0 and lost(b, 1) == base(100) and b.hp(0) == 500
+    assert b.status(1, '流血') == 0 and lost(b, 1) == base(100) and b.hp(0) == 500              # 没到 400：整条不执行（ 第 5 局）
     b = mk(0, [S(0, [(1679, 400, 0, BLEED, 3)], cat='物理', power=350)]); b.set_hp(0, 500); b.step(0, N); assert lost(b, 1) == base(350) + 333 and b.hp(0) == 833
 
 
@@ -1123,7 +1123,7 @@ def test_2079_high_hp_cap():
 
 
 def test_2079_fifth_uses_best_type():
-    """规则回归测试。"""
+    """152056 第 4 局第 21 步：对手正按“最优系别”（4303）攻击时，它的第五技能也按最优系别比，两者相等就只锁 1/2。"""
     fifth = S(4, cat='物理', power=10)
     for best, want in ((0, 250), (1, 500)):
         for t in range(1, 60):                                               # 对 109 系整体不克制、但对其子系别更克制的单属性

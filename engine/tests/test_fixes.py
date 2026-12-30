@@ -1,4 +1,4 @@
-"""官方修复记录逐条核对时查出或补上的场景。"""
+"""官方修复记录逐条核对时查出或补上的场景（docs/机制/08_官方修复记录.md）。"""
 from seer_env import *
 from seer_env import custom_skill
 from seer_env.data import ROSTER
@@ -136,7 +136,7 @@ def test_2265_ignores_speed_drop():
 
 
 def test_untriggered_when_condition_fails():
-    """规则回归测试。"""
+    """带前置条件的“未触发则”：前置不成立时整条不执行（2026-12-28 实战：1256、1436、1485、1679 等 9 个效果都是；1092、1401、1570、1799 按同一读法）。1353 是持续效果，使用时没有触发就算。"""
     foe = custom_skill(4, effects=[(576, 4, 300)])
     for fx, kept in (([], True), ([(1353, 3, 100, 6)], False)):
         b = Battle([spec(0, skills=[custom_skill(0, '物理', 100, fx)], stats=WEAK)], [spec(0, skills=[foe], stats=QUICK)])

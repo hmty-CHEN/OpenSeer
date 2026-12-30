@@ -1,4 +1,4 @@
-"""第 5 批 B 的场景测试。效果多用自定义技能单独挂在占位精灵上（参数取官方值）。"""
+"""第 5 批 B 的场景测试。断言依据官方技能/魂印描述与 docs/机制；效果多用自定义技能单独挂在占位精灵上（参数取官方值）。"""
 from seer_env import *
 from test_a2 import S, hit, NOP, mk, base, lost, N, ME, FOE
 from test_check_a import own, PID

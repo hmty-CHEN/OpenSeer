@@ -1,4 +1,4 @@
-
+// 引擎内核。规则依据见 docs/机制/；与资料不一致或资料未定的地方在注释里标“假设”。
 #include "seer.h"
 #include <cstdarg>
 namespace seer {
@@ -32,7 +32,7 @@ static const char* KN[] = {"攻击","固定","百分比","真实","秒杀","消�
 
 // 体力为 0 时仍结算的时点
 constexpr u64 DEADOK = bit(H_LEAVE)|bit(H_DEATH)|bit(H_DEFEATED)|bit(H_DEFEATED2)|bit(H_EXPIRE)|bit(H_GAME_START)|bit(H_LETHAL)
-  |bit(H_CUT)|bit(H_DOWN)|bit(H_FLAT)|bit(H_SHIELD_LOST);
+  |bit(H_CUT)|bit(H_DOWN)|bit(H_FLAT)|bit(H_SHIELD_LOST);   // 攻击结算前已被附加伤害打到 0 体力：受击方自己的减伤、护盾被击破时的效果照常结算（：护盾承 400、只剩 27，反伤 196，逐项对上）
 
 // ───────── 订阅与触发 ─────────
 static void recalc(B& b, int me) {
@@ -72,8 +72,8 @@ void fire1(B& b, int h, int me) {
   const bool eq = s.emask & bt, late = h == H_AFTER && b.cx.def == me; if (eq && !late) equip();
   for (int pass = 0, tail = 0; pass <= tail; pass++) for (int i = 0, n = s.nfx; i < n; i++) {
     Timed& t = s.fx[i];
-    if (h == H_DMG_PRE && (t.eid == 1181 || t.eid == 1255) != (pass == 1)) { tail |= !pass; continue; }
-    if (t.eid && (EFF[t.eid].hm & bt) && !(t.fl & TF_DELAY) && on_field(s, t) && (s.P().hp > 0 || ((t.fl & TF_FOE) && P(b, 1 - me).hp > 0 ) || (DEADOK & bt) || (h == H_USE_END && (t.eid == 796 || t.eid == 658 || t.eid == 927 /*官方 2026-11-06：0 血也恢复*/)) || (h == H_TURN_END && t.eid == 4449 && !s.P().dead)
+    if (h == H_DMG_PRE && (t.eid == 1181 || t.eid == 1255) != (pass == 1)) { tail |= !pass; continue; }   // “每回合使用技能附加异常，否则…”排在每回合吸血之后，与挂上的先后无关（节点总表 03[111]、03[198]～[199]；）。荒芜之诏的害怕（1162）在吸血之前（ 第 2 局第 8、10 步）
+    if (t.eid && (EFF[t.eid].hm & bt) && !(t.fl & TF_DELAY) && on_field(s, t) && (s.P().hp > 0 || ((t.fl & TF_FOE) && P(b, 1 - me).hp > 0 /*挂在对手身上的：施加者被这一击打死也照样触发（图标 712→784，2026-12-28 实战 5 次）*/) || (DEADOK & bt) || (h == H_USE_END && (t.eid == 796 || t.eid == 658 || t.eid == 927 /*官方 2026-11-06：0 血也恢复*/)) || (h == H_TURN_END && t.eid == 4449 && !s.P().dead)
         || (h == H_AFTER && t.eid == 1793 && !s.P().dead /*变容的回满允许 0 血触发*/))) run([&] { EFF[t.eid].on(b, me, t, h); });
   }
   if (eq && late) equip();
@@ -81,17 +81,25 @@ void fire1(B& b, int h, int me) {
 }
 void fire2(B& b, int h, int first) { fire1(b, h, first); fire1(b, h, 1 - first); gc(b); }
 // “按场况改威力”的效果在命中效果阶段、按技能里写的先后结算：前面的效果先消强、吸强、断回合，再用当时的状态重算初始伤害
-
+// （opus1156292190671994916；实战  极渊·荡世先吸取 5 项提升再打出 1954，同）。“威力翻倍”的一类是早期伤害翻倍，不在内（dbl_dmg）
 static bool late_power(int eid) {
   switch (eid) { case 9: case 35: case 70: case 100: case 118: case 604: case 606: case 609: case 645: case 758: case 810: case 882: case 925: case 1443: case 1444: case 1652: case 1857: case 2080: case 2204: case 2208: case 2237: case 2328: case 2377: case 2404: return true; }
+  return false;
+}
+// 连击也是变威力（opus791433890174599175“n 次连击”；rpid 320776216897，2026-11-20：31 也改成变威力了；cv43015197：0 连击照样算）：吃不到威力宝石、单属性增伤特性，不受烧伤减半，
+// 按结算到它时的场况重算。612 是概率触发，没触发就不算
+static bool combo(int eid) {
+  switch (eid) { case 31: case 612: case 1108: case 1141: case 1172: case 1454: case 1500: case 1546: case 1577: case 1666: case 1685: case 1795: case 1863: case 1930: case 2268: return true; }
   return false;
 }
 static void fire_skill(B& b, int me, const SkillDef* sk, int h) {
   if (!sk || !(SKH[sk - SK] >> h & 1)) return;
   for (int i = 0; i < sk->ne; i++) {
     const EffUse& e = EU[sk->e0 + i]; const EffDef& d = EFF[e.eid]; if (!(d.uhm >> h & 1)) continue;
-    const i16 pw = b.cx.power; b.depth++; d.uh(b, me, ARG + e.off, e.n, h); b.depth--;
-    if (h == H_POWER && late_power(e.eid) && b.cx.atk == me) { if (b.cx.power != pw) b.cx.varied = 1; b.cx.power = pw; }   // 这里只看会不会变威力，真正的威力等命中效果结算到它时再算
+    if (h != H_POWER || b.cx.atk != me || !(late_power(e.eid) || combo(e.eid))) { b.depth++; d.uh(b, me, ARG + e.off, e.n, h); b.depth--; continue; }
+    Use& c = b.cx; const i16 pw = c.power, ht = c.hits; const u8 vr = c.varied; c.varied = 0; b.depth++; d.uh(b, me, ARG + e.off, e.n, h); b.depth--;
+    if (c.varied || c.power != pw || c.hits != ht) c.varied = vr == 1 ? 1 : 2; else c.varied = vr;
+    c.power = pw; c.hits = ht;                                                      // 这里只看会不会变威力，真正的威力、次数等命中效果结算到它时再算
   }
 }
 bool has_eff(const SkillDef* sk, int eid) { if (sk) for (int i = 0; i < sk->ne; i++) if (EU[sk->e0 + i].eid == eid) return true; return false; }
@@ -281,7 +289,7 @@ bool bench_mute(const B& b) {
   for (const Side& s : b.s) for (int i = 0; i < s.n; i++) if (alive(s.pet[i]) && s.pet[i].sm == 2098) return true;
   return false;
 }
-static bool has_armor(const B& b, int side) { const Side& s = b.s[side]; for (int i = 0; i < s.n; i++) if (s.pet[i].sm == 2125 && !s.pet[i].gone) return true; return false; }
+static bool has_armor(const B& b, int side) { const Side& s = b.s[side]; for (int i = 0; i < s.n; i++) if (s.pet[i].sm == 2125 && !s.pet[i].gone) return true; return false; }   // 原文“自身位于出战背包时”，不要求存活： 我方帝皇铠甲第 57 回合阵亡后，对手的水之掩藏照样每回合刷新到第 68 回合
 bool side_has(const B& b, int me, int eid) { const Side& s = b.s[me]; for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid == eid) return true; return false; }
 bool bench_find(const B& b, int side, int i, int eid) { const Side& s = b.s[side]; for (int k = 0; k < s.nfx; k++) if (s.fx[k].eid == eid && s.fx[k].who == i) return true; return false; }
 bool ally_mute(const B& b, int me) { return bench_mute(b) || side_has(b, me, 4122) || has_armor(b, opp(me)) || side_has(b, me, 5401); }          // 5401=血月：己方在场精灵不能成为场下精灵的效果目标
@@ -290,9 +298,9 @@ bool bench_ally(B& b, int me) {                                                 
   if (has_armor(b, opp(me))) { add_fx(b, me, 4122, 5, -1, TF_SIDE | TF_MARK); TR("    [%d] 水之掩藏：场下精灵的效果被取消", me); return true; }
   return side_has(b, me, 4122);
 }
-
-
-void bench_point(B& b, int me) { if (P(b, me).hp > 0 && has_armor(b, opp(me)) && bench_ally(b, me)) b.aided |= (u8)(1 << me); }
+// 瀚宇星皇、闪光皮神、奥菲利娅在场下时，每回合末都会指定一次在场精灵，不管效果有没有真的触发：水之掩藏因此每回合刷回 5（2026-12-28 实战  共 220 多回合，只有它们自己上场或在场的倒下时才往下掉）。
+// 带“讨”时被取消也算指定过，给连诛（ 闪光皮神第 3 回合末起）
+void bench_point(B& b, int me) { if (P(b, me).hp > 0 && ((has_armor(b, opp(me)) && bench_ally(b, me)) || find_fx(b, me, 4101))) b.aided |= (u8)(1 << me); }   // 在场精灵带“讨”：指定过就给连诛，不必有帝皇铠甲（实战 ：闪光皮神场下每次挨帝皇之戎攻击掉 141=1/8）
 bool kill(B& b, int me, int tgt) {
   Pet& t = P(b, tgt); const i16 hp = t.hp; if (hp <= 0) return false;
   lose_hp(b, tgt, hp, me, K_KILL); if (t.hp > 0) return false;
@@ -316,7 +324,7 @@ i32 heal_frac(B& b, int me, int n, int d) { return heal(b, me, frac(b, me, n, d)
 void heal_bench(B& b, int me, int i, i32 a) {
   for (int k = 0; k < b.s[me].nfx; k++) if (b.s[me].fx[k].eid == 5525 && b.s[me].fx[k].who == i && b.s[me].fx[k].a[0] >= 2) return;      // 处决印记 2 层：无法恢复体力
   Pet& p = b.s[me].pet[i]; if (i < b.s[me].n && alive(p) && p.hp > 0) p.hp = (i16)std::min<i32>(p.hpmax, p.hp + a); }
-
+// 对手被吸进免死时，先回完这一口血，再触发它的免死后续（圣战祝福的附加伤害打在回血之后，）
 struct Hold { B& b; int o; u8 k; Hold(B& b, int o) : b(b), o(o), k(b.hold) { b.hold = 1; } ~Hold() { b.hold = k; if (!k && b.held >> o & 1) { b.held &= (u8)~(1 << o); bless_879(b, o); } } };
 i32 drain_fix(B& b, int me, i32 a, bool zero_ok) { Hold h(b, opp(me)); i32 d = fix_dmg(b, me, opp(me), a); const auto k = b.pk; heal(b, me, a, zero_ok); b.pk = k; return d; }        // 吸取 = 附加伤害 + 恢复同数值（名词解释 2026-01-10）
 i32 drain_pct(B& b, int me, int n, int d, bool zero_ok) { Hold h(b, opp(me)); i32 a = frac(b, opp(me), n, d), r = pct_dmg(b, me, opp(me), a); const auto k = b.pk; heal(b, me, a, zero_ok); b.pk = k; return r; }
@@ -352,11 +360,12 @@ bool virtual_burn(B& b, int tgt) {
   }
   return false;
 }
-bool put_st(B& b, int tgt, int st, int turns) {
+bool put_st(B& b, int tgt, int st, int turns, bool trait) {
   Pet& p = P(b, tgt); if (p.dead || turns <= 0) return false;
   p.status[st] = (i8)std::clamp(turns, 1, 127); p.stmask |= bit(st); TR("    [%d] 进入%s %d 回合", tgt, STN[st], turns);
   if (st == S_KUANGXIN && b.st.id == st && b.st.tgt == tgt && !faith(b, tgt, b.s[tgt].act))                    // 首次进入狂信：附加狂信的精灵成为信仰对象；转移来的异常不算附加，不产生信仰（cv48362149）
     set_faith(b, tgt, b.s[tgt].act, b.st.src != tgt && P(b, b.st.src).sm == 2084 ? 1 : 2, 1 + (b.st.src == tgt) * 6 + b.s[b.st.src].act);
+  if (trait) return true;                                                                                      // 特性毒不算“进入异常”：不响应、不记录、不转化（作者 2026-07-01，opus1219811299519627270；2026-07-23，opus1224044694214803480）
   auto sv = b.st; b.st.id = (i8)st; b.st.tgt = (i8)tgt; b.st.turns = p.status[st]; fire1(b, H_ST_IN, tgt); fire1(b, H_ST_IN, opp(tgt)); b.st = sv; return true;
 }
 // 抗性判定。单独列出的 6 项（控制类 3、弱化类 3）数值已含“全抗”的 5 点（作者 2026-03-31：“那个5全免本质是在6项异常数值的基础上+5”），只掷一次；没列出的看全抗和整组抗性
@@ -367,14 +376,14 @@ static bool resist(B& b, int tgt, int st) {
   if (k >= 0) return roll(find_fx(b, tgt, 4123) && unique_resist_slot(p) == k ? 100 : p.rs_v[k]);                                // 4123=火之印记：唯一最高项提升至 100%
   return roll(p.r_all) || roll((ST_CTRL >> st & 1) ? p.r_ctl : p.r_weak);
 }
-
+// 免疫、反弹时照样掷抗性：成功就挂上异常抵抗，结果仍按免疫、反弹算（2026-12-28 实战 35 局：没有抵抗记录的约 300 次里出现 34 次，按真实抗性推算应有 35 次）
 static bool resist_too(B& b, int tgt, int st) {
   if ((ST_ATTACH >> st & 1) || P(b, tgt).hp <= 0 || !resist(b, tgt, st)) return false;
   TR("    [%d] 抵抗%s", tgt, STN[st]); put_st(b, tgt, S_RESIST, 2); return true;
 }
-static void tried(B& b, int me, int st) { b.s[me].st_try |= bit(st); if (b.stepno == 2) b.s[me].st_late |= bit(st); }
+static void tried(B& b, int me, int st) { b.s[me].st_try |= bit(st); if (b.stepno == 2) b.s[me].st_late |= bit(st); }      // 本回合执行过的异常附加；把异常弹给对手也算执行过（、）
 static int inflict_roll(B& b, int me, int tgt, int st, int pct, int turns, int roll) {                    // 05 §3
-  if (P(b, tgt).dead) return INF_NOROLL;
+  if (P(b, tgt).dead) return INF_NOROLL;                                                    // 刚被这一击打到 0 的照样挂得上、照样算触发（2026-12-28 实战：击败当刻挂上异常二十多次）
   auto sv = b.st; int r = INF_OK; const i16 ig = b.st_ign; b.st_ign = 0;
   b.st = {(i8)me, (i8)tgt, (i8)st, (i8)(turns ? turns : rnd(b, b.cfg.st_min, b.cfg.st_max)), (i16)pct, 0, 0};
   if (me != tgt) { fire1(b, H_ST_OUT, me); fire1(b, H_ST_OUT, tgt); }
@@ -387,7 +396,7 @@ static int inflict_roll(B& b, int me, int tgt, int st, int pct, int turns, int r
     fire1(b, H_ST_TRY, tgt); const bool rec = rec_pierce(b, me, 0); if (rec) b.st.immune = 0;
     if (st == S_PARASITE && has_type(b, tgt, 1)) b.st.immune = 1;                   // 草系免寄生
     if (has_st(b, tgt, S_STAGNATE) && (ST_CTRL >> st & 1)) b.st.immune = 1;         // 凝滞免控制
-    if (const Timed* fr = b.st.reflect ? find_fx(b, tgt, 5202) : nullptr; b.st.reflect && !(fr && !(fr->fl & TF_DELAY))) {
+    if (const Timed* fr = b.st.reflect ? find_fx(b, tgt, 5202) : nullptr; b.st.reflect && !(fr && !(fr->fl & TF_DELAY))) {   // 5202=霍德尔觉醒的害怕反弹：优先于技能弹控（opus926981013386559527）；反弹：回合数和直接附加一样随机 2～3（2026-12-28 实战约 40 次没有 1，旧资料写的 1-3 作废），不再反弹，不过抗性（05 §5）
       r = INF_REFLECT; TR("    [%d] 反弹%s", tgt, STN[st]); tried(b, tgt, st); fire1(b, H_ST_REFL, tgt);
       b.st = {(i8)tgt, (i8)me, (i8)st, (i8)rnd(b, b.cfg.st_min, b.cfg.st_max), 101, 0, 0}; fire1(b, H_ST_TRY, me);   // pct=101：这是反弹回来的异常，不能再弹
       if ((st == S_PARASITE && has_type(b, me, 1)) || (has_st(b, me, S_STAGNATE) && (ST_CTRL >> st & 1))) b.st.immune = 1;
@@ -404,15 +413,15 @@ void mark_st(B& b, int tgt, int st, int turns) {
   if (P(b, tgt).hp <= 0) return;
   const int o = opp(tgt); auto sv = b.st; b.st = {(i8)o, (i8)tgt, (i8)st, (i8)turns, 100, 0, 0};
   fire1(b, H_ST_TRY, tgt);
-  if (b.st.reflect) {
+  if (b.st.reflect) {                                                                    // 照样弹给对面，回合数重新随机（2026-12-28 实战 7 次：等）
     TR("    [%d] 反弹%s", tgt, STN[st]); tried(b, tgt, st); fire1(b, H_ST_REFL, tgt);
     if (P(b, o).hp > 0) {
       b.st = {(i8)tgt, (i8)o, (i8)st, (i8)rnd(b, b.cfg.st_min, b.cfg.st_max), 101, 0, 0}; fire1(b, H_ST_TRY, o);
       if (!b.st.immune && !b.st.reflect) put_st(b, o, st, b.st.turns);
     }
-    resist_too(b, tgt, st);
+    resist_too(b, tgt, st);                                                              //
   } else if (b.st.immune) { TR("    [%d] 免疫%s", tgt, STN[st]); resist_too(b, tgt, st); }
-  else if (!resist_too(b, tgt, st)) put_st(b, tgt, st, turns);
+  else if (!resist_too(b, tgt, st)) put_st(b, tgt, st, turns);                            // 也过抗性：、
   b.st = sv;
 }
 int inflict(B& b, int me, int tgt, int st, int pct, int turns) {
@@ -463,7 +472,7 @@ static void st_tick(B& b, int me) {
       case S_CURSE: put_st(b, me, S_CURSE_FIRE + rnd(b, 3), 2); break;
       case S_SHENYOU: put_st(b, me, S_DAZE, 2); break;
       case S_KONGDING: put_st(b, me, S_SILENCE, 2); break;
-      case S_JIANDONG: put_st(b, me, S_FREEZE, 2); break;
+      case S_JIANDONG: put_st(b, me, S_FREEZE, 2); break;                                // 2026-12-28 全部录像 5 次都是 2
       case S_OVERCLOCK: put_st(b, me, S_PALSY, rnd(b, 1, 2)); break;
       case S_BIND: pct_max(b, me, me, 1, 8); break;                                      // 总表 05[55]：来源方为自身
     }
@@ -523,7 +532,7 @@ Timed& add_fx(B& b, int side, int eid, int turns, int cnt, int fl, std::initiali
   Side& s = b.s[side]; i8 who = (fl & (TF_SIDE | TF_FOE)) ? -1 : (i8)s.act; Timed* t = nullptr;
   if (b.ticked) fl &= ~TF_DELAY;                                                     // 回合数已扣减之后附加：“下回合”就是紧接着的回合
   for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid == eid && s.fx[i].who == who && s.fx[i].key == key && !((s.fx[i].fl ^ fl) & TF_FOE)) { t = &s.fx[i]; break; }
-  if (t) {
+  if (t) {                                                                           // 刷新：同一个回合类效果以后来的回合数为准，变短也照改（作者 2025-10-17“从10回合刷新到5回合”；2026-12-28 实战 3→2）；其余来源不同的取长。“下 n 回合”重复使用时当回合仍按已有效果生效（07 §2.2 标准 776）
     if (turns > 0 && t->turns > 0) { if ((fl & TF_DELAY) && !(t->fl & TF_DELAY)) { fl &= ~TF_DELAY; turns++; } if (!(fl & t->fl & TF_ROUND)) turns = std::max<int>(turns, t->turns); }
     if (cnt > 0 && t->cnt > 0) cnt = std::max<int>(cnt, t->cnt);                     // 次数类不叠加，取大（05 §3）
   } else if (s.nfx < 40) t = &s.fx[s.nfx++]; else { t = &s.fx[39]; b.dirty = 1; }
@@ -562,11 +571,11 @@ Timed& kill_fx(B& b, int me, int eid, std::initializer_list<int> a) {
   u8 fl = TF_ONCE;
   switch (eid) {                                                                  // 描述里带“当回合”的击败类效果是回合类效果，会被消回合清掉（cv40778673；作者 2023-10-13）
     case 579: case 669: case 672: case 698: case 823: case 826: case 910: case 1040: case 1240: case 1386: case 1436: case 1607: case 1654: case 1663: case 1797: case 1811:
-    case 1218: fl |= TF_ROUND;
+    case 1218: fl |= TF_ROUND;                                                    // “未击败对手则下 n 回合先制+n”兑现前被消回合就没了（2026-12-28 实战 4 次）；“下回合先制+n”（984）有反例，不算
   }
   return add_fx(b, me, eid, -1, -1, fl, a);
 }
-
+// “使对手下 n 次使用的…失效”画在施加方身上：被封方换人后照样有效，施加方换下就没了（2026-12-28 实战 ，图标 292）。记在被封方一侧、绑定施加方
 void seal_atk(B& b, int t, int n) { add_fx(b, t, BK_SEAL_ATK, -1, n, TF_FOE); }
 void seal_attr(B& b, int t, int n) { add_fx(b, t, BK_SEAL_ATTR, -1, n, TF_FOE); }
 void seal_any(B& b, int t, int n) { add_fx(b, t, BK_SEAL_ANY, -1, n, TF_FOE); }
@@ -593,7 +602,7 @@ static void fx_tick(B& b, int me) {
 
 // ───────── 伤害 ─────────
 static i32 formula(B& b, int power, bool burn) {                                    // 03 §2
-  Use& c = b.cx; if (power < 0 || (!power && !(c.sk && has_eff(c.sk, 2581)))) return 0;
+  Use& c = b.cx; if (power < 0 || (!power && !(burn && c.pow_add > 0) && !(c.sk && has_eff(c.sk, 2581)))) return 0;   // 帝皇之戎第五：威力 0 也按公式打出 1～3 点（2026-12-28 实战录像）；威力 0 的攻击技能镶威力宝石后按宝石威力打（雷·寰宇涤魔打出 156）
   if (burn && has_st(b, c.atk, S_BURN)) power /= 2;                                 // 烧伤减半会被变威力覆盖（03 §3）
   if (burn) power += c.pow_add;
   int A = c.atk_val ? c.atk_val : stat_val(b, c.atk, c.cat == PHY ? ATK : SPA), ds = c.cat == PHY ? DEF : SPD;
@@ -603,7 +612,7 @@ static i32 formula(B& b, int power, bool burn) {                                
   if (c.crit) { x = x * (100 - std::clamp<int>(P(b, c.def).r_crit, 0, 100)) / 100; x = x * 2; if (c.crit_dmg) x = x * (100 + c.crit_dmg) / 100; }
   return x * std::max<int>(1, c.hits) * std::max<int>(1, c.pow_x);
 }
-void set_power(B& b, int power) { b.cx.power = (i16)power; if (b.cx.base >= 0) { b.cx.dmg = formula(b, power, false); TR("    变威力 %d，初伤 %d", power, b.cx.dmg); } }
+void set_power(B& b, int power) { b.cx.power = (i16)power; if (b.cx.base >= 0) { b.cx.dmg = formula(b, power, false); if (b.cx.hits > 1) TR("    威力 %d 连击 %d 次，初伤 %d", power, b.cx.hits, b.cx.dmg); else TR("    变威力 %d，初伤 %d", power, b.cx.dmg); } }
 bool imm_attack(B& b) { if (b.cx.invalid) return false; if (b.cx.ign_imm) { b.cx.immune_hit = 1; return false; } b.cx.invalid = b.cx.helm = 1; return true; }
 void invalid_skill(B& b) { b.cx.invalid = 1; }
 static bool same_type(int sk, int pet) {                                            // 本系：技能单属性集合 ⊆ 精灵单属性集合
@@ -626,7 +635,7 @@ static void chain(B& b, bool extra, int rage = -1, bool gem = false) {          
   Use& c = b.cx; const int A = c.atk, D = c.def;
   bool slay = false;
   if (!extra) {                                                                    // 节点 20：坚硬（早于增伤和保底）；瞬杀特性各星级都在减伤之后直接把体力降为 0（作者 2026-09-16 起 0 星也没有红伤修正）
-    if (const Pet& q = P(b, D); tr_is(q, TR_HARD) && c.ign_down != 2) dmg_cut(b, TV_HARD[q.trait_lv]);
+    if (const Pet& q = P(b, D); tr_is(q, TR_HARD) && c.ign_down != 2 && !c.combo /*连击不吃坚硬、吃强袭（rpid 311952597313，2026-08-27）*/) dmg_cut(b, TV_HARD[q.trait_lv]);
     if (const Pet& q = P(b, A); tr_is(q, TR_KILL) && tr_roll(b, q, TV_KILL[q.trait_lv])) { TR("    [%d] 特性·瞬杀", A); slay = true; }
   }
   if (!extra && P(b, A).tz) tz_hook(b, A, H_UP);
@@ -664,7 +673,7 @@ static void chain(B& b, bool extra, int rage = -1, bool gem = false) {          
   if (fz && c.ign_shield && P(b, D).hp > 0) heal(b, D, s.shield * 40 * fz / 100);
   if (sh && !c.ign_shield) { const i32 cap = s.shield * (10 + fz) / 10, k = std::min(cap, left), sh0 = s.shield; s.shield -= (i16)(k == cap ? s.shield : (k * 10 + 9 + fz) / (10 + fz)); s.sh_lost += sh0 - s.shield; left -= k; TR("    [%d] 护盾抵消 %d，剩 %d", D, k, s.shield); if (!s.shield) { b.sh_broken = 1; fire1(b, H_SHIELD_LOST, D); } }
   c.dealt = left; b.s[A].atk_dealt += left;
-  if (left > 0 && P(b, D).hp <= 0 && !P(b, D).dead) { s.atk_taken += left; s.atk_who = s.act; zero_reflect(b, D, left); }
+  if (left > 0 && P(b, D).hp <= 0 && !P(b, D).dead) { s.atk_taken += left; s.atk_who = s.act; zero_reflect(b, D, left); }   // 伤害前效果已打到 0：这一下照样算“受到的技能伤害”（圣甲·盖亚临死反伤，）
   if (left > 0) lose_hp(b, D, left, A, K_ATK); else TR("    攻击伤害 0");
 }
 i32 extra_hit(B& b, int me, int power, int cat, int type, bool burn, int rage, bool gem) {                         // 03 §7.1：按当前场况重算，吃增伤、不吃减伤
@@ -678,7 +687,7 @@ static bool roll_crit(B& b) {
   return b.cfg.det ? r >= 10000 : rnd(b, 10000) < r;
 }
 float acc_mul(int stage) { static const float AM[] = {.25f, .35f, .45f, .55f, .7f, .85f, 1.f, 1.5f, 2.f, 2.5f, 3.f, 3.5f, 4.f}; return AM[std::clamp(stage, -6, 6) + 6]; }
-static i32 base_dmg(B& b) { Use& c = b.cx; const Pet& p = P(b, c.atk); c.base = c.dmg = formula(b, c.power, true); if (tr_is(p, TR_ELEM) && !c.varied && TYPE[c.type].a == tr_arg(p) && !TYPE[c.type].b) dmg_up(b, TV_A[p.trait_lv]); return c.dmg; }
+static i32 base_dmg(B& b) { Use& c = b.cx; const Pet& p = P(b, c.atk); c.base = c.dmg = formula(b, c.power, !c.combo); if (tr_is(p, TR_ELEM) && c.varied != 1 && TYPE[c.type].a == tr_arg(p) && !TYPE[c.type].b) dmg_up(b, TV_A[p.trait_lv]); return c.dmg; }
 void redo_base(B& b) { if (b.cx.base >= 0) { base_dmg(b); TR("    重算初伤 %d", b.cx.dmg); } }
 bool cancel_crit(B& b) {
   Use& c = b.cx; if (!c.on || !c.crit) return false;
@@ -714,7 +723,7 @@ static void do_use(B& b, int me, int slot) {
   s.hit = c.hit; bool varied = false;
   if (!c.hit) TR("    %s", c.invalid ? "技能无效" : c.dodge ? "被闪避" : "未命中");
   if (atk && c.hit) {
-    setup_atk(b); const i16 pw0 = c.power; fire_hit(b, H_POWER); varied = c.power != pw0; if (p.tz) tz_hook(b, me, H_POWER); if (c.power != pw0) c.varied = 1; if (c.varied) { varied = true; c.pow_add = 0; }    c.crit = roll_crit(b); if (c.crit && tr_is(P(b, o), TR_NOCRIT) && tr_roll(b, P(b, o), TV_CRIT[P(b, o).trait_lv])) c.crit = 0;
+    setup_atk(b); const i16 pw0 = c.power; fire_hit(b, H_POWER); varied = c.power != pw0; if (p.tz) tz_hook(b, me, H_POWER); if (c.hits > 1) c.combo = 1; if (c.power != pw0 || c.combo) c.varied = 1; if (c.varied) varied = true; if (c.varied == 1) c.pow_add = 0;   /* 变威力吃不到威力宝石（rpid 319383225489、320764397745），也丢单属性增伤特性（rpid 256259620721） */ c.crit = roll_crit(b); if (c.crit && tr_is(P(b, o), TR_NOCRIT) && tr_roll(b, P(b, o), TV_CRIT[P(b, o).trait_lv])) c.crit = 0;
     if (p.sm == 2176) c.crit_src += (sk->crit16 > 0) + (tr_is(p, TR_CRIT) && p.trait_lv > 0);        // 致命值≥1 的攻击技能、会心 1 星以上各算 1 个来源
     base_dmg(b);
     if (const Pet& q = P(b, o); tr_is(q, TR_BOOST) && tr_roll(b, q, 10 * TV_C[q.trait_lv])) boost(b, o, tr_arg(q), 1); else if (tr_is(q, TR_WEAKEN) && c.cat == SPE && tr_roll(b, q, 10 * TV_C[q.trait_lv])) drop(b, o, me, tr_arg(q), 1);
@@ -724,17 +733,22 @@ static void do_use(B& b, int me, int slot) {
   if (atk && c.hit && has_st(b, o, S_SLEEP)) cure(b, o, bit(S_SLEEP));              // 受击解除睡眠在早期受击框（12 表节点 14），早于技能效果（17）：本次技能新附加的睡眠不会被自己解掉
   if (atk && !c.hit) { if (const Pet& q = P(b, o); tr_is(q, TR_BOOST) && tr_roll(b, q, 10 * TV_C[q.trait_lv])) boost(b, o, tr_arg(q), 1); }      // 被动提升特性：对手用了攻击技能就判定，没打中也算（rpid 243298992529）
   if (c.hit) fire_hit(b, H_ONHIT);
-  if (varied && c.forced == 1) c.forced = 0;                                                       // 强制执行下变威力会重新判定伤害，不再归 0（作者 2026-10-13、10-22）；封攻击除外（rpid 257530647313，2025-03-21）
+  if (varied && c.forced == 1) c.forced = 0, c.helm = 0;   /* 重新判定后伤害照打，也就不算“打在盔上”（实战 武道只衍化一次） */                                                       // 强制执行下变威力会重新判定伤害，不再归 0（作者 2026-10-13、10-22）；封攻击除外（rpid 257530647313，2025-03-21）
   const bool fx = c.hit && (sk->id <= STONE0 || (!c.fx_off && !c.no_atk));          // 完美技能石的特效不受“命中效果失效”影响（cv34855856）
-  for (int i = 0; i < sk->ne; i++) { const EffUse& e = EU[sk->e0 + i]; const EffDef& d = EFF[e.eid]; UseFn f = fx ? d.use : d.miss; if (f) { b.depth++; f(b, me, ARG + e.off, e.n); b.depth--; }
-    if (fx && atk && c.base >= 0 && (d.uhm >> H_POWER & 1) && late_power(e.eid)) {
-      const i16 pw = c.power; const u8 vr = c.varied; c.varied = 0; b.depth++; d.uh(b, me, ARG + e.off, e.n, H_POWER); b.depth--;
-      const bool ch = c.varied || c.power != pw; c.varied = vr | ch; if (ch) set_power(b, c.power);
-    } }
+  for (int i = 0; i < sk->ne; i++) { const EffUse& e = EU[sk->e0 + i]; const EffDef& d = EFF[e.eid]; UseFn f = fx ? d.use : d.miss;
+    const bool cb = combo(e.eid); const auto vary = [&] {
+      if (!fx || !atk || c.base < 0 || !(d.uhm >> H_POWER & 1) || !(cb || late_power(e.eid))) return;
+      const i16 pw = c.power, ht = c.hits; const u8 vr = c.varied; c.varied = 0; b.depth++; d.uh(b, me, ARG + e.off, e.n, H_POWER); b.depth--;
+      if (!c.varied && c.power == pw && c.hits == ht) { c.varied = vr; return; }
+      c.varied = 1; c.pow_add = 0; c.combo |= cb; set_power(b, c.power);
+    };
+    if (cb) vary();                                                                 // 连击先定次数和伤害，再结算“每次攻击…”：连击途中的强化不影响这一次（rpid 291520523921）
+    if (f) { b.depth++; f(b, me, ARG + e.off, e.n); b.depth--; }
+    if (!cb) vary(); }
   if (gem_of(b, me, slot)) { b.depth++; gem_use(b, me, p.gem[slot], fx); b.depth--; }       // 宝石在技能效果之后（12 节点 18）
   if (atk && c.hit && !c.no_atk) {                                                 // 主动控、被动控特性：无视免控和抗性，2～3 回合（05 §6，09 §5）
-    if (tr_is(p, c.cat == PHY ? TR_ST_PHY : TR_ST_SPE) && P(b, o).hp > 0 && tr_roll(b, p, 10 * TV_B[p.trait_lv])) put_st(b, o, tr_arg(p), rnd(b, 2, 3));
-    if (const Pet& q = P(b, o); c.cat == PHY && tr_is(q, TR_PASSIVE_ST) && tr_roll(b, q, 10 * TV_B[q.trait_lv])) put_st(b, me, tr_arg(q), rnd(b, 2, 3));
+    if (tr_is(p, c.cat == PHY ? TR_ST_PHY : TR_ST_SPE) && P(b, o).hp > 0 && tr_roll(b, p, 10 * TV_B[p.trait_lv])) put_st(b, o, tr_arg(p), rnd(b, 2, 3), true);
+    if (const Pet& q = P(b, o); c.cat == PHY && tr_is(q, TR_PASSIVE_ST) && tr_roll(b, q, 10 * TV_B[q.trait_lv])) put_st(b, me, tr_arg(q), rnd(b, 2, 3), true);
   }
   fire_hit(b, H_DMG_PRE); if (p.tz && fx && atk) tz_hook(b, me, H_DMG_PRE);
   if (fx && slot < 5) P(b, me).used[slot] += P(b, me).used[slot] < 255;
@@ -769,7 +783,7 @@ static void leave(B& b, int me) {
   for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid && s.fx[i].who == s.act && !(s.fx[i].fl & TF_KEEP)) del_fx(b, me, s.fx[i]);
   { Side& q = b.s[opp(me)]; for (int i = 0; i < q.nfx; i++) if (q.fx[i].eid && (q.fx[i].fl & (TF_FOE | TF_SIDE)) == TF_FOE) del_fx(b, opp(me), q.fx[i]); }   // 绑定在本精灵身上的对手效果
   memset(p.stage, 0, sizeof p.stage); memset(p.status, 0, sizeof p.status); p.stmask = 0; memset(p.w, 0, sizeof p.w); memset(p.used, 0, sizeof p.used); p.fresh = 0;
-  if (p.hpmax > p.hpmax0 && !(p.sm == 1017 && side_has(b, me, MK_TREE))) { p.hpmax = p.hpmax0; p.hp = std::min(p.hp, p.hpmax); }
+  if (p.hpmax > p.hpmax0 && p.sm != 1919 && !(p.sm == 1017 && side_has(b, me, MK_TREE))) { p.hpmax = p.hpmax0; p.hp = std::min(p.hp, p.hpmax); }  // 尤纳斯每回合涨的上限再次出场也保留（：1154→1165→1176→1187）
   s.shield = s.cover = 0; s.expel = 0; s.mirror = 0; s.prev = (i8)s.act;
 }
 static void enter(B& b, int me, int i) {
@@ -796,7 +810,7 @@ static void initiative(B& b) {                                                  
 void vera_note(B& b, int side);                                                      // fx_b1.cpp：队友一死就记下薇尔诗拿到的“本场战斗”效果，之后消逝、复活都不收回
 static bool death_point(B& b, int keep) {                                           // 06 §1；keep=同归时留 1 的一方
   bool any = false; gc(b);
-  bool done[2] = {};
+  bool done[2] = {};                                                               // 房主先（01）；客方的临死反击打死了房主时，房主还要补一次
   for (int i : {(int)b.host, opp(b.host), (int)b.host}) if (P(b, i).hp <= 0 && !P(b, i).dead && !done[i]) { done[i] = true; fire1(b, H_DEATH, i); }
   if (P(b, 0).hp <= 0 && P(b, 1).hp <= 0 && !P(b, 0).dead && !P(b, 1).dead) { P(b, keep).hp = 1; TR("  同归保护：[%d] 留 1", keep); }
   for (int i = 0; i < 2; i++) { Pet& p = P(b, i); if (p.hp <= 0 && !p.dead) { p.dead = 1; b.s[i].died = 1; b.s[i].deaths++; b.s[opp(i)].killed = 1; TR("  [%d] #%d 死亡", i, p.id); vera_note(b, i); recalc(b, i); } any |= p.dead; }
@@ -815,7 +829,7 @@ static void phase_of(B& b, int me, int step) {                                  
   if (s.chose && has_st(b, me, S_OVERCLOCK)) pp_add(b, me, s.arg, 99);
   if (s.chose && P(b, me).hp > 0) {
     if (is_ctrl(b, me)) TR("  [%d] 处于控制类异常，无法行动", me);
-    else if (b.no_act) TR("  [%d] 无法行动", me);
+    else if (b.no_act) TR("  [%d] 无法行动", me);          // 选好技能之后 PP 才被清零的照常放出（0PP 强制执行，opus881360154234191936 评论 2024-01-01、opus1083042996618788880 评论 2025-06-28、2026-12-28 实战），只有写明“无法行动”的（效果 39）才拦
     else do_use(b, me, s.arg);
   }
   fire1(b, H_ACT_END, me); gc(b);
@@ -844,7 +858,7 @@ static void judge(B& b) {
 }
 static bool waste(const B& b, int me, int k);
 static int expel_to(B& b, int me) { const Side& s = b.s[me]; int l[6], n = 0; for (int k = 0; k < s.n; k++) if (k != s.act && alive(s.pet[k])) l[n++] = k; return n ? l[rnd(b, n)] : -1; }
-static void begin_turn(B& b) {
+static void begin_turn(B& b) {                                                      // 补位之后进入操作阶段。被驱逐的一方这时还没换：驱逐照样占掉它接下来的操作，对手补位的精灵当回合就能出招（2026-12-28 实战  四次都是这样）
   b.phase = PH_ACTION; for (int i = 0; i < 2; i++) if (b.s[i].expel && n_alive(b, i) < 2) b.s[i].expel = 0;
 }
 static void use_item(B& b, int me, int k) {                                         // 放弃出手；出战阶段最晚结算（12 节点 4）
@@ -858,7 +872,7 @@ static void run_turn(B& b) {
   for (int i = 0; i < 2; i++) { Side& s = b.s[i]; s.chose = s.kind == 0; s.acted = s.hit = s.switched = 0; s.last_cat = s.cat; s.cat = -1; s.atk_last = s.atk_who == s.act ? s.atk_taken : 0; s.atk_taken = s.atk_dealt = s.pink_taken = s.true_taken = 0; s.fix_last = s.fix_taken; s.fix_taken = 0; s.sh_off = 0; s.pierce = 0; s.st_in = s.st_out = s.killed = s.died = 0; s.mute_def = 0; s.sh_last = s.sh_lost; s.cv_last = s.cv_lost; s.sh_lost = s.cv_lost = 0; s.P().tr_sure = 0; s.st_try = 0; s.st_carry = s.st_late; s.st_late = 0; }
   b.out_n = 0; b.stepno = 0; b.acting = b.host; b.cx.on = 0; b.first = b.host;
   b.protect = 1; const int q = b.turn == 1 ? b.host : b.cfg.det ? b.host : rnd(b, 2);   // 操作先后（手速）：随机
-  for (int k = 0; k < 2; k++) { int i = k ? 1 - q : q; if (b.s[i].kind == 1) { const bool v = voluntary(b, i); if (b.s[i].expel) b.s[i].kind = 4; swap_in(b, i, b.s[i].arg); b.s[i].kind = 1; b.s[i].switched = v; } }
+  for (int k = 0; k < 2; k++) { int i = k ? 1 - q : q; if (b.s[i].kind == 1) { const bool v = voluntary(b, i); if (b.s[i].expel) b.s[i].kind = 4; swap_in(b, i, b.s[i].arg); b.s[i].kind = 1; b.s[i].switched = v; } }   // 4=被驱逐：换上来之后 expel 已清，上场时点靠它认出不是主动切换（没有神印）
   for (int k = 0; k < 2; k++) { int i = k ? 1 - q : q; if (b.s[i].kind == 3) use_item(b, i, b.s[i].arg); }
   for (int i = 0; i < 2; i++) { Pet& p = P(b, i); Snap& n = b.s[i].snap; n.hp = p.hp; memcpy(n.pp, p.pp, 5); memcpy(n.stage, p.stage, 6); n.st = p.stmask; }
   for (int k = 0; k < 2; k++) { int i = k ? 1 - q : q; if (P(b, i).fresh == 1) { P(b, i).fresh = 2; b.acting = (i8)i; fire1(b, H_APPEAR, i); gc(b); } }
@@ -883,7 +897,7 @@ static void run_turn(B& b) {
   gc(b); b.ticked = b.ending = 0;
   b.protect = 0; judge(b); if (b.phase == PH_END) return;
   b.turn++;
-  for (int i = 0; i < 2; i++) if (P(b, i).dead) b.s[opp(i)].banish = 0;
+  for (int i = 0; i < 2; i++) if (P(b, i).dead) b.s[opp(i)].banish = 0;                // 启灵元神阵亡：禁止上场的名单当即作废（ 第 18 次结算起名单就空了， 同）
   if (P(b, 0).dead || P(b, 1).dead) b.phase = PH_REPLACE;
   else begin_turn(b);
 }
@@ -898,7 +912,7 @@ void legal(B& b, int me, u8* m) {
   if (!any || b.cfg.allow_pass) m[A_PASS] = 1;
   for (int k = 0; k < 3; k++) if (s.item[k] && !waste(b, me, k)) m[A_ITEM + k] = 1;
   if (s.item[4]) m[A_HP] = 1;
-  if (s.item[5]) m[A_PP] = 1;
+  if (s.item[5]) m[A_PP] = 1;                                                        // 瘫痪、凝滞只禁止切换，照样能用药（2026-12-28 实战 3 次：、、；推翻 cv34339526 的“不能嗑药”）
   if (b.cfg.flee && b.turn > b.cfg.flee) m[A_FLEE] = 1;
 }
 void step_unchecked(B& b, int a0, int a1) {
@@ -907,7 +921,7 @@ void step_unchecked(B& b, int a0, int a1) {
   if (a0 == A_FLEE || a1 == A_FLEE) {                                               // 撤退：己方判负；同时撤退时先提交的一方负
     const int l = a0 != A_FLEE ? 1 : a1 != A_FLEE ? 0 : b.cfg.det ? b.host : rnd(b, 2); b.phase = PH_END; b.winner = (i8)(1 - l); TR("== 结束：[%d] 撤退，[%d] 胜（第 %d 回合）", l, 1 - l, b.turn); return; }
   for (int i = 0; i < 2; i++) { Side& s = b.s[i]; if (a[i] < A_SWITCH) { s.kind = 0; s.arg = (i8)a[i]; } else if (a[i] < A_PASS) { s.kind = 1; s.arg = (i8)(a[i] - A_SWITCH); } else if (a[i] >= A_ITEM) { s.kind = 3; s.arg = (i8)(a[i] - A_ITEM); } else { s.kind = 2; s.arg = 0; } }
-  for (int i = 0; i < 2; i++) if (Side& s = b.s[i]; s.expel) { const int k = s.kind == 1 ? s.arg : expel_to(b, i); if (k >= 0) { s.kind = 1; s.arg = (i8)k; } else s.expel = 0; }
+  for (int i = 0; i < 2; i++) if (Side& s = b.s[i]; s.expel) { const int k = s.kind == 1 ? s.arg : expel_to(b, i); if (k >= 0) { s.kind = 1; s.arg = (i8)k; } else s.expel = 0; }   // 回放、接入时知道换成了谁，可以直接给换人动作
   run_turn(b);
 }
 bool can(const B& b, int me, const u8* m, int a) {                                   // 掩码之外还接受：给被驱逐的一方指定换上谁、不划算的巅峰药剂
@@ -921,7 +935,7 @@ bool step(B& b, int a0, int a1) {
   for (int i = 0; i < 2; i++) { legal(b, i, m); if (!can(b, i, m, a[i])) return false; }
   step_unchecked(b, a0, a1); return true;
 }
-static void stock(B& b, Side& s) {
+static void stock(B& b, Side& s) {                                                  // 普通药剂：2026-12-28 实战里对手用过 +150/200/250/300 体力和 +5/10/20 PP 的；游戏里几乎不限量。普通血药一般就是 +250 的，+300 的至尊体力药剂是稀有品，很少有人喝
   for (int k = 0; k < 3; k++) s.item[k] = b.cfg.items;
   s.pot[0] = 250; s.pot[1] = 20; s.item[4] = s.item[5] = b.cfg.items && b.cfg.pots ? 99 : 0;
   if (!b.cfg.items || b.cfg.pots != 2) return;
@@ -929,7 +943,7 @@ static void stock(B& b, Side& s) {
   s.pot[0] = r < 3 ? 150 : r < 8 ? 200 : r < 98 ? 250 : 300; if (r % 10 == 9) s.item[4] = 0; else if (r % 10 == 8) s.item[4] = (u8)(1 + rnd(b, 5));      // 一成的人没带，一成的人只剩几瓶
   s.pot[1] = q < 5 ? 5 : q < 15 ? 10 : 20; if (q % 20 == 19) s.item[5] = 0;
 }
-
+// 同样花一个回合，普通药剂的作用一点不少于这瓶巅峰药剂：不让选（用户 2026-12-28：巅峰药剂珍贵，普通药剂基本免费）。都是普通药剂不吃亏的情况，不影响最优打法
 static bool waste(const B& b, int me, int k) {
   const Side& s = b.s[me]; const Pet& p = s.P(); const int miss = std::max(0, p.hpmax - p.hp), hp = s.item[4] ? s.pot[0] : 0;
   if (k == 2) { for (int i = 0; i < 6; i++) if (p.stage[i] < 0) return false; if (s.item[5] && s.pot[1] >= 5) return true; for (int i = 0; i < 5; i++) if (p.sk[i] && p.pp[i] < p.ppmax[i]) return false; return hp > 0 || s.item[5]; }

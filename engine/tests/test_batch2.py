@@ -1,4 +1,4 @@
-"""第二批作者回答核对。每条注明 rpid 与日期。"""
+"""第二批作者回答核对（engine/docs/复核/b_第二批.md）。每条注明 rpid 与日期。"""
 from seer_env import *
 from seer_env import custom_skill
 

@@ -1,5 +1,5 @@
 // 第4批 B：觉醒形态专属技能效果与魂印——镇世·乔特鲁德、圣光格劳瑞、乔列尼德、冰魄·柯尔德、枫眠。
-
+// 自定义编号 4900～4999。近似和未做到的内容见 docs/近似/b4.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -55,7 +55,7 @@ FX_USE(2360) {
   }
   if (k) { pct_max(b, me, o, a[0], 100); count_fx(b, me, X_IMM_DMG, 1); }
 }
-FX_ON(4901, H_BLOCK) { if (foe_atk(b, me) && b.cx.dmg > 0) { const int v = b.cx.dmg; block_dmg(b); use_cnt(b, me, t); if (Timed* q = find_fx(b, me, 816)) use_cnt(b, me, *q);    true_dmg(b, me, opp(me), v); } }
+FX_ON(4901, H_BLOCK) { if (foe_atk(b, me) && b.cx.dmg > 0) { const int v = b.cx.dmg; block_dmg(b); use_cnt(b, me, t); if (Timed* q = find_fx(b, me, 816)) use_cnt(b, me, *q);   /* 与 816 同时消耗（cv43726667） */ true_dmg(b, me, opp(me), v); } }
 FX_MISS(2365) { if (b.cx.invalid || b.cx.dodge) count_fx(b, me, X_DRAGONIZE, 2); }   // 技能无效（被闪避也计为无效）
 NOOP(2365)                                                                                                  // 技能生效时没有任何效果
 FX_ON(4902, H_PRE) {
@@ -185,7 +185,7 @@ FX_WHILE(1930, H_POWER) {
   if (b.cx.atk != me) return;
   if (b.prio[me] < 0) { b.cx.power = 0; return; }                          // 实际先制为负打不出伤害（rpid 309862702961，2026-08-11）
   const int lv = b.prio[me];
-  b.cx.hits = (i8)std::min<int>(a[2], std::max<int>(1, b.cx.hits) + lv / std::max<int>(1, a[0]) * a[1]);
+  b.cx.varied = 1; b.cx.hits = (i16)std::min<int>(a[2], std::max<int>(1, b.cx.hits) + lv / std::max<int>(1, a[0]) * a[1]);
 }
 FX_WHILE(2337, H_AFTER) {
   if (b.cx.atk != me || !fx_ok(b) || b.cx.dealt <= a[0]) return;
@@ -213,7 +213,7 @@ FX_WHILE(2268, H_POWER) {
   int k = a[0] + (t ? t->a[0] / std::max<int>(1, a[1]) * a[2] : 0);
   // 1874“将能力下降视为提升”只影响伤害计算，不算处于能力提升状态（rpid 292517434081，2026-03-09）
   if (has_up(b, me)) k *= 2;
-  b.cx.power = (i16)std::min(30000, b.cx.power * k);                     // 连击次数折成威力（机制解析：极限 260 威力）
+  b.cx.varied = 1; b.cx.hits = (i16)k;                                   // 1 威力连击 90～260 次：每一击的“+2”都乘次数（cv46281052，2026-02-27；实战  五次真实伤害都比折成威力算的高三成到一倍）
 }
 FX_WHILE(2143, H_SPEED) { if (b.prio[me] < 0) b.prio[me] = 0; }
 FX_USE(2266) {
@@ -245,7 +245,7 @@ SOULMARK(1730, hooks({H_ROUND_START, H_POWER, H_BATTLE_END}), sm_1730, 0, hooks(
     case H_BATTLE_END: if (st_seen(b, me) || st_seen(b, o)) { pp_sub_all(b, o, 2); heal(b, me, 300); } break;
   }
 }
-FX_USE(1731) { turns_fx(b, me, 1731, a[0], {a[1], a[2]}); }
+FX_USE(1731) { turns_fx(b, me, 1731, a[0], {a[1], a[2]}); }             // 普通回合类，可被消除：2026-12-28 实战里重返初识、璨星断刃各消掉一次，图标 557 当即消失，之后不再结算。节点表 05[9] 的“非回合类”说的是这份伤害
 FX_ON(1731, H_POST) {
   const int o = opp(me);
   if (!(st_seen(b, me) || st_seen(b, o) || has_down(b, me) || has_down(b, o))) return;

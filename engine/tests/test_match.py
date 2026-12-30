@@ -1,4 +1,4 @@
-"""整场流程：仓库选 12 只 → 套装 → 禁用 → 首发 → 出阵 → 对战。各禁 3；先选首发再选至多 5）。"""
+"""整场流程：仓库选 12 只 → 套装 → 禁用 → 首发 → 出阵 → 对战。规则依据 docs/赛制与养成/01（竞技：带 6～12、不可重复、限制池最多 2、准限制池最多 3、禁止池不可带；各禁 3；先选首发再选至多 5）。"""
 import numpy as np
 from seer_env import *
 from seer_env.data import PETS
@@ -88,7 +88,7 @@ def test_win_matrix_and_solve():
 
 
 def test_turn_cap_settlement():
-    """规则回归测试。"""
+    """官方 helpTips#143 写最高 50 回合，实战四局都在第 49 回合打完后结算（2026-12-28 录像，原因码 9）。到上限自动结束，存活多的胜，相同为平局（不看体力）。当前回合、剩余回合都在观测里。"""
     slow = spec(0, skills=[custom_skill(0, '属性', 0)] * 5, stats=(9000, 100, 200, 100, 200, 100)); one = np.zeros((6, SPEC_N), np.int32); one[:] = slow
     for na, nb, win in ((3, 3, 2), (3, 2, 0), (2, 5, 1)):
         for host in (0, 1):

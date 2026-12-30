@@ -1,4 +1,4 @@
-"""对照机制解析做的修正：每条一个场景，出处见各函数注释。"""
+"""对照机制解析做的修正（docs/核对/机制解析_A.md）：每条一个场景，出处见各函数注释。"""
 from seer_env import *
 from seer_env.data import pet_table
 from test_a2 import S, hit, NOP, mk, base, lost, N, ME, FOE, FEAR

@@ -1,4 +1,4 @@
-
+// 可学普通技能用到的效果，编号 700 以下（多为早期效果）。时点依据 docs/机制/节点总表.tsv，注释里的 03[..] 为原表行号
 #include "fx_g.h"
 namespace seer {
 bool foe_nemesis(B& b, int me) { return type_mul(P(b, opp(me)).type, P(b, me).type) > 1.f; }
@@ -20,7 +20,7 @@ FX_WHILE(100, H_POWER) { b.cx.power = (i16)(165 - 65 * P(b, me).hp / std::max<in
 FX_WHILE(118, H_POWER) { b.cx.power = (i16)rnd(b, a[0], a[1]); }
 FX_WHILE(129, H_POWER) { if (gender(b, opp(me)) == a[0]) dbl_dmg(b, 2); }
 FX_WHILE(511, H_POWER) { if (chance(b, a[0] + (hp_below(b, me, 1, a[1]) ? a[2] : 0))) dbl_dmg(b, 2); }
-FX_WHILE(612, H_POWER) { if (chance(b, a[0])) b.cx.hits = (i8)a[1]; }
+FX_WHILE(612, H_POWER) { if (chance(b, a[0])) { b.cx.varied = 1; b.cx.hits = (i16)a[1]; } }
 
 // ───── 先制 ─────
 FX_WHILE(482, H_PRIO) { if (chance(b, a[0])) b.prio[me] += a[1]; }

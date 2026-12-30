@@ -23,7 +23,7 @@ def test_lose_mark_mutes_all_defeat_effects():
 
 
 def test_lose_mark_from_this_death_does_not_mute():
-    """规则回归测试。"""
+    """152056 第 1 局第 2 步：“骑士决斗”因这次阵亡才变成“落败”，对手这次的击败类效果照样触发（图标 860）。"""
     b = Battle([spec(0, skills=[custom_skill(0, '物理', 200, [(1156, 3)])], stats=FAST), spec(0)], [spec(0, skills=[ATTR(1)], stats=SLOW), spec(0)])
     b.op('count_fx', 1, 4600, -1, 0, -1); b.op('count_fx', 0, 4600, -1, 0, -1)
     b.set_hp(0, 100); b.set_hp(1, 1); b.step(0, 0)

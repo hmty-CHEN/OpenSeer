@@ -1,7 +1,8 @@
 // 第2批 B：神觉·米斯蒂克、魔灵王·斯摩亚蒂、魂帝·天循道、蓓丽安特、镇世神岳·玄武、混沌魔君索伦森、洪荒·列奥尼达、
-
+// 卫岳、希拓、圣灵守护奥斯卡、玛洛迪斯、瀚宇星皇。近似和未做到的内容见 docs/近似/b2.md。
 // 增减伤口径：“提升/减少 x%”进通用区 cx.up / cx.down（只在 H_UP / H_DOWN 里加才有效）；“额外、翻倍、减半”用 dmg_up / dmg_cut。
 #include "seer.h"
+#include "hero_vow.h"
 namespace seer {
 namespace {
 // ───── 自定义编号 4500～4599 ─────
@@ -131,7 +132,7 @@ void suppress(B& b, int me) {
 // ═════════════════ 神觉·米斯蒂克（1878） ═════════════════
 FX_ON(4500, H_VALID, H_HIT, H_ST_OUT, H_TURN_END) {                                     // 蚩庸之锁：me 为被锁方
   const bool m = mystic_on(b, opp(me));
-  if (h == H_TURN_END) { if (P(b, opp(me)).sm != 1878 && --t.cnt <= 0) del_fx(b, me, t); return; }
+  if (h == H_TURN_END) { if (P(b, opp(me)).sm != 1878 && --t.cnt <= 0) del_fx(b, me, t); return; }                // 米斯蒂克阵亡的当回合还算在场，不减（2026-12-28 实战）
   if (h == H_HIT) {
     if (!m || !mine(b, me)) return;
     static const float AM[] = {.25f, .35f, .45f, .55f, .7f, .85f, 1.f, 1.5f, 2.f, 2.5f, 3.f, 3.5f, 4.f};
@@ -238,7 +239,7 @@ FX_USE(1162) { turns_fx(b, me, 1162, a[0], {a[1], a[2], a[4], a[5]}); }
 FX_ON(1162, H_DMG_PRE) { if (mine(b, me) && b.cx.hit && inflict(b, me, opp(me), t.a[1], t.a[0]) != INF_OK) count_fx(b, me, X_CUT_PTS, t.a[2], {t.a[3]}); }
 FX_USE(1085) { react_fx(b, me, 1085, a[0], {a[1], a[2]}); }
 FX_ON(1085, H_AFTER) { if (foe_atk(b, me) && b.cx.hit && b.cx.dealt < t.a[0]) fix_dmg(b, me, opp(me), t.a[1]); }
-FX_USE(571) { add_fx(b, me, 571, a[0] + 1, -1, TF_ROUND, {a[1]}); }
+FX_USE(571) { add_fx(b, me, 571, a[0] + 1, -1, TF_ROUND, {a[1]}); }    // 当回合+下 2 回合，最后一回合自身出手时结算（总表 插入项571）；再次使用重新计时，旧的不结算（实战 、）
 FX_ON(571, H_DMG_PRE) { if (mine(b, me) && t.turns == 1) { const int v = t.a[0]; del_fx(b, me, t); fix_dmg(b, me, opp(me), v); } }
 FX_USE(1010) { if (clear_up(b, me, opp(me))) next_fx(b, me, 1010, a[0], {a[1]}); }
 FX_ON(1010, H_UP) { if (my_atk(b, me)) b.cx.up += t.a[0]; }
@@ -248,7 +249,7 @@ FX_ON(4508, H_PRIO, H_UP) { if (h == H_PRIO) b.prio[me] += 1; else if (my_atk(b,
 FX_ON(4509, H_LEAVE) { P(b, me).type = (u8)t.a[0]; }
 FX_ON(4510, H_ACT_END) {
   if (b.acting != me || t.a[1] == b.turn || P(b, opp(me)).hp <= 0) return;
-
+  // 放出的当次行动就算第 1 次，每次行动结束后只做 1 次额外行动（实战 每步正好 1 个 350）：同侧的魂契一起记下本回合已做过
   for (int i = 0; i < b.s[me].nfx; i++) if (b.s[me].fx[i].eid == X_SOUL) b.s[me].fx[i].a[1] = (i16)b.turn;
   const int ty = t.a[0], v = t.a[2] + corpse_bonus(b, me); use_cnt(b, me, t); typed_dmg(b, me, opp(me), v, ty);
 }
@@ -438,7 +439,7 @@ FX_WHILE(645, H_POWER) { if (b.cx.atk == me && hp_below(b, me, 1, a[0])) b.cx.po
 FX_USE(1447) { if (hp_above(b, me, 1, a[0])) inflict(b, me, opp(me), a[2], a[1]); }
 FX_WHILE(2592, H_AFTER) { if (b.cx.atk == me && b.cx.dealt <= 0) fix_dmg(b, me, opp(me), panel_val(b, me, a[1])); }   // 固有：被免疫攻击、命中效果失效时也附加（rpid 315252703281，2026-09-27）
 FX_USE(2012) { kill_fx(b, me, 2012); }
-FX_ON(2012, H_KILL2) { react_fx(b, me, X_SEAL_ATK_T, 1); }
+FX_ON(2012, H_KILL2) { react_fx(b, me, X_SEAL_ATK_T, 1); }    // 图标 627 挂在使用者身上，是能被消掉的回合类效果（被圣战祝福消掉）
 FX_ON(4520, H_VALID) { if (foe_atk(b, me)) invalid_skill(b); }
 
 // ═════════════════ 混沌魔君索伦森（728） ═════════════════
@@ -446,12 +447,12 @@ FX_ON(4521, H_UP_TRY) { if (b.sg_tgt == opp(me)) b.deny = 1; }
 SOULMARK(728, hooks({H_APPEAR, H_ROUND_START, H_PRE, H_USE_END, H_BATTLE_END, H_BLOCK, H_DOWN}), sm_728) {
   switch (h) {
     case H_APPEAR:
-      if (clear_up(b, me, opp(me))) { add_fx(b, me, X_NOUP, 2, -1, TF_ROUND); count_fx(b, me, BK_FOE_SEAL_ANY, 1, {1}, 728); }
+      if (clear_up(b, me, opp(me))) { add_fx(b, me, X_NOUP, 2, -1, TF_ROUND); count_fx(b, me, BK_FOE_SEAL_ANY, 1, {1}, 728); }   // 图标 2797 挂在索伦森身上，它阵亡就没了（2026-12-28 实战录像）
       break;
     case H_ROUND_START:
       suppress(b, me);
       p.w[1] = 0;
-      if (!has_up(b, me) && chance(b, 50)) p.w[0] = 1; else p.w[1] = 1;
+      if (!has_up(b, me) && chance(b, 50)) p.w[0] = 1; else p.w[1] = 1;   // 处于提升状态＝前置不成立，也走“未触发则”的减伤（2026-12-28 实战录像）
       break;
     case H_PRE: suppress(b, me); break;
     case H_USE_END: if (theirs(b, me)) p.w[0] = 0; suppress(b, me); break;
@@ -770,7 +771,7 @@ SOULMARK(622, hooks({H_GAME_START, H_PINK_IMM, H_DROP_TRY, H_USE_END, H_ACT_END,
   switch (h) {
     case H_PINK_IMM: b.pk.immune = 1; break;
     case H_DROP_TRY: b.deny = 1; break;
-    case H_USE_END: if (mine(b, me) && is_invalid(b) && chance(b, 50)) rage_queue(b, me, false); break;
+    case H_USE_END: if (mine(b, me) && is_invalid(b) && hero_roll(b, p, 50)) rage_queue(b, me, false); break;
     case H_TURN_END: p.w[0] = p.w[1] = 0; break;                                      // 行动没走完（一方中途倒下）：这次的怒作废，不留到以后
     case H_ACT_END: {
       if (b.acting != me || !p.w[0]) break;

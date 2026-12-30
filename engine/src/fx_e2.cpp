@@ -1,4 +1,4 @@
-
+// 第 6 批 B 组：见 docs/分工/第6批_说明.md。依据不足的做法记在 docs/近似/e2.md
 #include "seer.h"
 namespace seer {
 namespace {
@@ -183,16 +183,18 @@ SOULMARK(2108, hooks({H_ROUND_START, H_APPEAR, H_LETHAL, H_HURT, H_DEATH, H_ST_I
       p.v[3] = 1; p.v[2] = 0; clear_up(b, me, o); dispel(b, me, o); revive(b, me, p.hpmax, true);
       break;
     case H_ST_IN:
+      if (p.v[3]) break;
       if (b.st.tgt == me) { if (p.w[0] && !p.w[1]) { p.w[1] = 1; p.v[0] = (i16)(b.st.id + 1); } }
-      else if (!p.v[3] && !p.v[0]) p.v[0] = (i16)(b.st.id + 1);                    // 事象观测：没有记录时记对手进入的异常
+      else if (!p.v[0]) p.v[0] = (i16)(b.st.id + 1);                    // 事象观测：没有记录时记对手进入的异常
       break;
     case H_PRE:
-      if (b.cx.atk == o && p.w[0] && !p.w[2]) { p.w[2] = 1; p.v[1] = (i16)(b.cx.cat + 1); }
+      if (b.cx.atk == o && p.w[0] && !p.w[2] && !p.v[3]) { p.w[2] = 1; p.v[1] = (i16)(b.cx.cat + 1); }
       if (b.cx.atk == me && p.w[3] == b.turn) pct_dmg(b, me, o, panel_val(b, me, SPA) * 60 / 100);
       break;
     case H_ONHIT:
       if (b.cx.atk != me) break;
-      if (!(p.v[0] && p.v[1] == b.cx.cat + 1 && inflict(b, me, o, p.v[0] - 1) == INF_OK)) inflict(b, me, me, S_STAGNATE);
+      if (p.v[3]) break;                                                          // 退出事象观测后第二段（记录、附加、凝滞）整段失效，只剩第三段（opus1219811299519627270 评论 2026-07-01；）
+      if (p.v[0] && !(p.v[1] == b.cx.cat + 1 && inflict(b, me, o, p.v[0] - 1) == INF_OK)) inflict(b, me, me, S_STAGNATE);   // 还没记到异常时不凝滞（，）
       break;
     case H_USE_END: if (b.cx.atk == me && !p.v[3]) p.v[1] = (i16)(b.cx.cat + 1); break;   // 实际为无条件记录（opus1219811299519627270）
     case H_BATTLE_END:
@@ -392,7 +394,7 @@ SOULMARK(951, hooks({H_PRE, H_AFTER, H_UP, H_DOWN, H_KILL}), sm_951) {
 // ═════════ 2887 雷神·雷伊（魂印 310） ═════════
 FX_USE(823) { kill_fx(b, me, 823, {a[0]}); }
 FX_ON(823, H_NOT_KILL) { next_fx(b, me, X_FIRST823, t.a[0]); }
-FX_ON(X_FIRST823, H_FIRST) { if (b.s[me].chose) must_first(b, me, 8); }
+FX_ON(X_FIRST823, H_FIRST) { if (b.s[me].chose) must_first(b, me, 8); }                    // 必先 8 级（docs/机制/02）
 FX_USE(583) { pp_zero_rand(b, me, opp(me), a[0]); }
 FX_USE(824) { if (!has_st(b, opp(me), a[0])) drain_pct(b, me, 1, a[1]); }
 FX_WHILE(102, H_POWER) { if (b.cx.atk == me && has_st(b, opp(me), S_PARA)) dbl_dmg(b); }
@@ -534,7 +536,7 @@ SOULMARK(2050, hooks({H_PRE, H_AFTER, H_BATTLE_END, H_NEW_END}), sm_2050) {
       if (v <= 200) { inflict(b, me, o, S_SHENYOU); cure(b, me); }
       break;
     }
-    case H_NEW_END: {
+    case H_NEW_END: {                                                               // 时空交错：按魂印原文，本回合受到过时空加速则不触发（cv44971395 记实机漏判为 bug，官方未见修复）
       const bool sped = p.w[0]; p.w[0] = 0;
       if (P(b, o).hp <= 0 || sped) break;
       const i32 cv = b.s[o].cover; i32 d = fix_free(b, me, o, 1000); d = b.pk.landed ? d - std::max(0, cv - b.s[o].cover) : 0; heal(b, me, 1000);      // 按结算出的数值判断，不按剩余体力截断：残血被打死也走“高于 400”，对手随即恢复（允许 0 血）

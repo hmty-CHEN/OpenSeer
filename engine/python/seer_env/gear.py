@@ -126,11 +126,29 @@ def style_of(b):
     return '双防' if g('防御') > 200 and g('特防') > 200 else '物盾' if g('防御') > 200 else '特盾' if g('特防') > 200 else ('速体' if g('体力') > 200 else '攻速') if g('速度') > 200 else '攻体'
 
 
+# 必定变威力的效果：连击（core.cpp combo，概率触发的 612 除外），以及 +0 层也算变威力的。威力宝石会被覆盖，不给它们配（作者 2026-05-04：6 级威力“除了变威力用不了”）
+VARY = frozenset((31, 1108, 1141, 1172, 1454, 1500, 1546, 1577, 1666, 1685, 1795, 1863, 1930, 2268, 882, 1652, 2204, 2237, 2377))
+
+
+@functools.lru_cache(None)
+def _varied():
+    from .data import skill_effects, skill_table
+    st = skill_table(); return frozenset(np.flatnonzero((st[:, 1] < 2) & ((st[:, 9] > 1) | np.isin(skill_effects()[:, :, 0], list(VARY)).any(1))).tolist())
+
+
+def is_varied(k):
+    """这个攻击技能是不是必定变威力（吃不到威力宝石）。"""
+    from .data import SKILL_INDEX
+    return SKILL_INDEX[k] in _varied()
+
+
 def default_gems(pet, skills, phys):
     """没有记录时的宝石：每个刻印 1 颗、共 3 颗，攻击技能给威力，剩下的给属性技能加主攻 +1（第五技能不能绑；技能石能不能绑没有资料，不绑）。"""
     from .data import SKILL_INDEX, skill_table
     st = skill_table(); skills = [k for k in skills[:4] if k and not is_stone(k)]; at = [k for k in skills if st[SKILL_INDEX[k]][1] < 2]; ab = [k for k in skills if st[SKILL_INDEX[k]][1] == 2]
-    return {k: '威力' for k in at[:3]} | {k: '攻击' if phys else '特攻' for k in ab[:3 - len(at[:3])]}
+    # 必定变威力的技能吃不到威力宝石，留空：89 局实战里对手这类技能 19 组有 16 组真伤为 0，猜别的宝石也没有依据
+    # 威力 0 的攻击技能镶了威力宝石会按宝石威力打（ 156 点），但对手的梦觉星启三次只打 4、6、4，说明没镶，也留空
+    return {k: '威力' for k in at[:3] if not is_varied(k) and st[SKILL_INDEX[k]][3] > 0} | {k: '攻击' if phys else '特攻' for k in ab[:3 - len(at[:3])]}
 
 
 # 换宝石时的抽取权重，按配置记录第 64～68 期里“某技能绑某宝石”的次数定；攻略不推荐、没人用的给小概率。主攻 = 攻击+1 或 特攻+1
@@ -145,7 +163,7 @@ def random_gems(pet, skills, rng, adv=0, wild=0.):
     st = skill_table(); ks = [k for k in skills[:4] if k and not is_stone(k)]; ks = [ks[i] for i in rng.permutation(len(ks))]; main = '攻击' if is_phys(pet, adv) else '特攻'; out = {}; odd = rng.random() < wild
     if rng.random() < .8: ks.sort(key=lambda k: st[SKILL_INDEX[k]][1] == 2)
     for k in ks[:3]:
-        n, w = zip(*_GEM_W[int(st[SKILL_INDEX[k]][1] == 2)]); x = str(rng.choice(list(GEMS))) if odd else str(rng.choice(n, p=np.array(w) / sum(w))); out[k] = main if x == '主攻' else x
+        n, w = zip(*(q for q in _GEM_W[int(st[SKILL_INDEX[k]][1] == 2)] if q[0] != '威力' or not is_varied(k))); x = str(rng.choice(list(GEMS))) if odd else str(rng.choice(n, p=np.array(w) / sum(w))); out[k] = main if x == '主攻' else x
     return out
 
 

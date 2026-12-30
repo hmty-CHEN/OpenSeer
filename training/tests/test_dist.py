@@ -23,13 +23,16 @@ def worker(rank, store):
     def gloo(ranks, backend, **kw):
         return group(ranks, backend="gloo", **kw)
 
-    with patch.object(torch.cuda, "set_device") as set_device, patch.object(td, "init_process_group", init_local), \
+    with patch.object(torch.cuda, "is_available", return_value=True), \
+         patch.object(torch.cuda, "set_device") as set_device, patch.object(td, "init_process_group", init_local), \
          patch.object(td, "new_group", gloo), patch.object(torch.cuda, "synchronize"):
         dist.start()
         try:
             set_device.assert_called_once_with(rank // 2)
             assert dist.CARDS == 2 and dist.LEAD == (rank % 2 == 0)
             assert dist.gather(rank) == [0, 1, 2, 3]
+            assert dist.gather_main(rank) == ([0, 1, 2, 3] if rank == 0 else None)
+            assert dist.score_batch(rank, lambda rows: (rank, tuple(rows))) == (1, (0, 1, 2, 3))
             assert dist.reduce([rank]) == [6.0]
             rows = dist.hand({"index": rank})
             if dist.LEAD:

@@ -1,5 +1,5 @@
 """整场比赛环境：仓库选 12 只 → 选套装 → BP 禁用 → 选首发 → 选出阵 → 局内对战。每局各自推进，互不等待。
-"""
+分工建议和训练接法见 engine/docs/训练分工.md。"""
 import numpy as np
 from ._lib import SPEC_N, lib
 from .batch import A_PASS, N_ACT, BatchEnv

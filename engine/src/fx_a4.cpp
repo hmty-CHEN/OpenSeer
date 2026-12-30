@@ -1,5 +1,5 @@
 // 第4批 A：觉醒形态的专属技能效果（柯尔霍德、莱茵哈特、圣光莫妮卡、芳馨·茉蕊儿、洪荒·列奥尼达、格劳恩斯）和格劳恩斯觉醒魂印 2093。
-
+// 自定义编号 4800～4899。近似和未做到的内容见 docs/近似/a4.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -41,10 +41,10 @@ bool st_dec(B& b, int me) {
   for (u64 m = p.stmask; m; m &= m - 1) if (const int i = __builtin_ctzll(m); p.status[i] > 1) { p.status[i]--; ok = true; }
   return ok;
 }
-
+// 没夜之月：叠加回合数，最多 5 回合。新挂的当回合末照常扣 1，不多给（2026-12-28 实战 、等 10 多次）
 void moon_add(B& b, int side, int n) {
   Timed* c = find_fx(b, side, E_MOON);
-  add_fx(b, side, E_MOON, std::min(5, n + (c ? c->turns : 0)), -1, TF_MARK);
+  add_fx(b, side, E_MOON, std::min(5, n + (c ? c->turns : 0)), -1, TF_MARK);                 // 绑定对手在场那只，下场或阵亡即清（2026-12-28 实战印记计数）
 }
 // 宙变之殢：与 fx_b2.cpp 的 zhoubian_add 一致
 void zhoubian_add(B& b, int me, int n) {
@@ -90,7 +90,9 @@ FX_USE(2579) {                                                              // [
 }
 FX_USE(871) { next_fx(b, me, 871, a[0], {a[1]}); }
 FX_ON(871, H_FLOOR) { if (my_atk(b, me)) b.cx.floor = std::max<i32>(b.cx.floor, t.a[0]); }
-FX_USE(2578) {                                                              // 月类星体：引擎里目前只有没夜之月
+void take_opposing_moons(B& b, int me);  // fx_e1，血月、寒月
+FX_USE(2578) {
+  take_opposing_moons(b, me);
   const int o = opp(me);
   if (Timed* t = find_fx(b, o, E_MOON)) { const int n = t->turns; del_fx(b, o, *t); cure(b, o, bit(S_YANMEI)); moon_add(b, me, n); }
 }
@@ -237,7 +239,7 @@ FX_USE(2123) {                                                              // [
     static const u8 L[] = {S_POISON, S_SLEEP, S_PARASITE}; int tried = 0;
     for (int k = 0; k < P(b, me).v[0]; k++)
       for (int i = 0; i < 3; i++) if (!(tried >> i & 1) && !has_st(b, o, L[i])) { tried |= 1 << i; ok |= inflict(b, me, o, L[i]) == INF_OK; break; }
-  }
+  }   // 感染被免疫、但后面的异常附上了，就不再吸取
   if (gone && !ok) drain_pct(b, me, 1, a[0]);
 }
 

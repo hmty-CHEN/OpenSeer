@@ -6,6 +6,7 @@
 
 import torch
 
+from .net import LATER
 from .ppo import forward, network, select
 from .throttle import pace
 
@@ -16,6 +17,7 @@ SEATS = 6
 
 class Inference:
     def __init__(self):
+        self.defaults = None
         self.graphs, self.static, self.pool = {}, None, None
         self.seats, self.tick = [], 0  # 每席：名字、网络、最近使用时刻
 
@@ -27,9 +29,13 @@ class Inference:
             if len(self.seats) < SEATS or self.seats[k]["used"] == self.tick:
                 with torch.random.fork_rng(devices=[]):
                     net = network(league.dev).requires_grad_(False).eval()
+                if self.defaults is None:
+                    # 仅用新建网络的初值填补旧快照。复用席位时 net 上可能还留着上一位的推算层。
+                    self.defaults = {k: v.detach().to("cpu", copy=True) for k, v in net.state_dict().items()
+                                     if k.split(".")[0] in LATER}
                 self.seats.append(dict(net=net))
                 k = len(self.seats) - 1
-            self.seats[k]["net"].load_state_dict(league.data["snapshots"][name])  # 原地覆盖，地址不变
+            self.seats[k]["net"].load_state_dict({**self.defaults, **league.data["snapshots"][name]})  # 原地覆盖，地址不变
             self.seats[k]["name"] = name
         self.seats[k]["used"] = self.tick
         return k
@@ -71,9 +77,20 @@ class Inference:
                 self.static[k].copy_(t)
             lp, v = (t.clone() for t in self.call("learner", learner.net))
             full = lp.clone()
-            for name, j in groups.items():
+            # 先保留本步仍要出场的对手，避免字典顺序导致刚换出的模型又被换回。
+            for seat in self.seats:
+                if seat["name"] in groups:
+                    seat["used"] = self.tick
+            # 只做一次固定内存分配和 H2D 传输。分组次序与原始索引不变。
+            if groups:
+                flat = [i for rows in groups.values() for i in rows]
+                indices = torch.tensor(flat, dtype=torch.long, pin_memory=True).to(lp.device, non_blocking=True)
+                chunks = indices.split([len(rows) for rows in groups.values()])
+            else:
+                chunks = ()
+            for name, rows in zip(groups, chunks, strict=True):
                 k = self.seat(name, league)
-                for block in torch.tensor(j).pin_memory().to(lp.device, non_blocking=True).split(SIZES[-1]):  # 不固定内存会每次等显卡跑空
+                for block in rows.split(SIZES[-1]):
                     n = len(block)
                     size = next(s for s in SIZES if s >= n)
                     out = self.call((k, size), self.seats[k]["net"], torch.nn.functional.pad(block, (0, size - n)))[0]

@@ -1,5 +1,6 @@
 """批量自博弈。每局从队伍库抽双方背包，选人网络禁 3 选 6 后开打；对手按联赛比例抽，用它自己那个版本的选人。"""
 
+import copy
 import ctypes
 
 import numpy as np
@@ -15,6 +16,28 @@ from .squads import KINDS
 
 
 KEYS = ("x", "action", "logp", "value", "reward", "keep", "learn", "guess", "member", "kit", "swap", "truth")
+
+
+def pack_drafts(state):
+    """只改传输副本。把每侧的若干小张量按列合并，避免逐个 pickle。"""
+    samples = []
+
+    def index_of(d):
+        if d is None:
+            return None
+        samples.append(d)
+        return len(samples) - 1
+
+    matches = [dict(m, draft=[index_of(d) for d in m["draft"]]) for m in state["matches"]]
+    columns = {k: torch.stack([d[k] for d in samples]) for k in samples[0]} if samples else {}
+    return dict(state, matches=matches, draft_columns=columns)
+
+
+def unpack_drafts(state):
+    """主进程在落盘前还原原有的逐局记录。"""
+    columns = state.pop("draft_columns")
+    for m in state["matches"]:
+        m["draft"] = [None if i is None else {k: v[i] for k, v in columns.items()} for i in m["draft"]]
 
 
 class Half:
@@ -36,11 +59,24 @@ class Half:
         self.mem.update(frame, self.mem.frame(self.env.obs), a)
 
 
+class Desk:
+    """流水线里只管学习的进程用它代替 Arena：不打对局，只记账。"""
+
+    def __init__(self, squads, league, drafter):
+        self.squads, self.league, self.drafter = squads, league, drafter
+        self.n = self.games = self.invalid = self.refills = 0
+        self.share, self.log, self.matches, self.pairs = C["draft"]["share"][0], [], [], {}
+
+    def book(self, logs):
+        Arena.book(self, logs)
+
+
 class Arena:
     def __init__(self, squads, league, n, seed, drafter):
         self.squads, self.league, self.n, self.drafter = squads, league, n, drafter
         self.queue, self.need, self.share = [], n, C["draft"]["share"][0]
         self.inference = Inference()
+        self.refills = 0
         self.mem = Memory(n)
         self.halves = [Half(self.mem, lo, n // 2, league.dev == "cuda") for lo in (0, n // 2)]
         self.rng = np.random.default_rng(seed)
@@ -54,24 +90,43 @@ class Arena:
         for i in range(n):
             self.begin(i)
 
-    def fill(self, k):
-        """成批备好 k 局：抽背包、定对手，双方走完禁用和出阵。学习方少数对局仍按旧规则选人，好让对战网络继续见到怪阵容。"""
+    def schedule(self, k, rng, league):
+        """纯 CPU 抽签与配装。禁止在这里读正在更新的网络。"""
+        rows = [self.squads.pair(rng) for _ in range(k)]
+        plan = [(league.choose(rng), int(rng.integers(2))) for _ in range(k)]
+        ours = rng.random((k, 2)) < self.share
+        specs, rare = self.squads.with_rare(rows, rng, C["rare"])
+        return rows, plan, ours, specs, rare
+
+    def initial_size(self):
+        return self.need + (C["performance"]["reserve"] if self.n >= 128 else 32)
+
+    def prefetch(self):
+        # 不推进主随机数，不改当前对手名单。未使用的预取可安全丢弃，不进入检查点。
+        rng, league = copy.deepcopy(self.rng), copy.copy(self.league)
+        league.data = self.league.data.copy()
+        league.rotate(rng)
+        prepared = self.schedule(self.initial_size(), rng, league)
+        return rng.bit_generator.state, league.data.get("turn"), prepared
+
+    def fill(self, k, prepared=None):
+        """选人始终使用本轮开始时的网络。"""
         rng, old = self.rng, self.league.data.get("drafts", {})
         self.drafter.forget(old)
-        rows = [self.squads.pair(rng) for _ in range(k)]
-        plan = [(self.league.choose(rng), int(rng.integers(2))) for _ in range(k)]
-        ours = rng.random((k, 2)) < self.share
+        rows, plan, ours, specs, rare = prepared if prepared is not None else self.schedule(k, rng, self.league)
         net = lambda j, s, opp, seat: (self.drafter.net if ours[j, s] else None) if opp == "self" or s == seat else self.drafter.version(opp, old.get(opp))
         who = [[net(j, s, *plan[j]) for s in (0, 1)] for j in range(k)]
-        specs, rare = self.squads.with_rare(rows, rng, C["rare"])
         sides, data = choose(self.squads, rows, who, rng, specs)
-        for (opp, seat), w, side, d, odd in zip(plan, who, sides, data, rare.tolist()):
+        teams = np.stack([s["team"] for pair in sides for s in pair]).reshape(-1, 6, specs.shape[-1])
+        bits = kit_bits(index("pet", teams[..., 0]).ravel(), index("skill", teams[..., 1:6]).reshape(-1, 5)).reshape(k, 2, 6)
+        for (opp, seat), w, side, d, odd, kit in zip(plan, who, sides, data, rare.tolist(), bits, strict=True):
             # 打脚本的局几乎必胜，学不到选人；对方历史版本选的也不学
             learn = [x if n is self.drafter.net and opp not in ("type", "power") else None for x, n in zip(d, w)]
-            self.queue.append(dict(opp=opp, seat=seat, sides=side, by=[int(n is not None) for n in w], draft=learn, rare=odd))
+            self.queue.append(dict(opp=opp, seat=seat, sides=side, by=[int(n is not None) for n in w], draft=learn, rare=odd, kit=kit))
 
     def begin(self, i):
         if not self.queue:
+            self.refills += 1
             self.fill(64)
         g = self.queue.pop()
         seat, opp, host, seed = g["seat"], g["opp"], int(self.rng.integers(2)), int(self.rng.integers(2**62))
@@ -88,7 +143,7 @@ class Arena:
         self.member[i, 0, b["slot"]] = self.member[i, 1, a["slot"]] = True  # 视角 v 看到的是对方名单
         self.kit[i] = -1
         for v, s in ((0, b), (1, a)):
-            self.kit[i, v, s["slot"]] = kit_bits(index("pet", s["team"][:, 0]), index("skill", s["team"][:, 1:6]))
+            self.kit[i, v, s["slot"]] = g["kit"][1 - v]
         sides = [
             dict(uid=int(s["uid"]), row=int(s["row"]), kind=KINDS[s["kind"]], pets=[int(k) for k in s["team"][:, 0]],
                  cand=[int(k) for k in s["cand"]], banned=[int(k) for k in s["banned"]], by=by)
@@ -142,11 +197,18 @@ class Arena:
         kind = obs["pet_id"][:, ::-1, 0, :, 3:4] // 16
         return np.concatenate((p[..., 7:8], p[..., 18:23], k, kind.astype(p.dtype)), -1).reshape(-1, 6, 12)
 
-    def collect(self, learner, steps, version):
+    def collect(self, learner, steps, version, prefetched=None):
         """两半对局交替：一半在显卡上推理时，另一半在处理器上走引擎和编码。"""
-        self.league.rotate(self.rng)
-        self.queue, self.opened = [], []
-        self.fill(self.need + 32)
+        self.queue, self.opened, self.refills = [], [], 0
+        if prefetched is None:
+            self.league.rotate(self.rng)
+            prepared = None
+        else:
+            state, turn, prepared = prefetched
+            self.rng.bit_generator.state = state
+            if turn is not None:
+                self.league.data["turn"] = turn
+        self.fill(self.initial_size(), prepared)
         recs, results = [{k: [] for k in KEYS} for _ in self.halves], []
         live = [self.play(h, r, results, learner, steps, version) for h, r in zip(self.halves, recs)]
         with torch.no_grad():
@@ -155,7 +217,11 @@ class Arena:
         for h in self.halves:
             require(h.env.check() == (0, 0), "战斗内部状态异常")
         rec = {k: [(torch.cat if torch.is_tensor(p[0]) else np.concatenate)(p) for p in zip(*(r[k] for r in recs))] for k in KEYS if k != "x"}
-        rec["x"] = [{k: torch.cat([p[k] for p in t]) for k in t[0]} for t in zip(*(r["x"] for r in recs))]
+        parts = [r.pop("x") for r in recs]
+        rec["x"] = []
+        for t in range(steps):  # 边拼边放：两份原始样本和拼好的一起留着，显存峰值会多出一整批
+            pair = [p[t] for p in parts]
+            rec["x"].append({k: torch.cat([p.pop(k) for p in pair]) for k in list(pair[0])})
         self.need = len(results)
         self.settle(rec["value"], results)
         last = [{k: v.copy() for k, v in h.observe()[0].items()} for h in self.halves]

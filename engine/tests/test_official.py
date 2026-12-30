@@ -1,4 +1,4 @@
-"""官方每周更新公告里的判定修复。同一效果以日期最新的为准。"""
+"""官方每周更新公告里的判定修复（docs/机制/08_官方修复记录.md）。同一效果以日期最新的为准。"""
 from test_a2 import S, hit, NOP, N, ME, FOE, mk, lost
 from test_check_a import own, bound, PID
 from test_check_b import SLOW, FAST

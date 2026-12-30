@@ -100,8 +100,8 @@ def test_1804_up_as_down():
     b.step(1, N); assert dealt(b) == want > lo; b.step(1, N); assert dealt(b) == want; b.step(1, N); assert dealt(b) == lo                            # 防御 +2 按 -2 算，共 2 次
     b = mk(0, [E((1804, 1)), hit(), NOP], fsk=[NOP], stats=(1000, 300, 200, 300, 200, 60)); b.step(0, 0); b.set_stages(1, [0, 0, 0, 0, 2, 0]); b.step(1, 0); assert b.get('first') == 0     # 选攻击技能时速度提升同样视为下降：100 → 50 < 60
 
-def test_1949_copy():
-    b = mk(0, [E((1949, 2))], fsk=[st('害怕')]); b.set_stages(1, [2, 0, 1, -1, 0, 3]); b.set_stages(0, [1, 0, 0, 0, 0, 0]); b.step(0, N); assert b.stages(0) == [2, 0, 1, 0, 0, 3] and b.stages(1) == [2, 0, 1, -1, 0, 3]
+def test_1949_copy():                                                          # 复制到的等级叠加在自身等级上，不是补到对手的等级（：自身 +1、对手 +1 → +2 → +3）
+    b = mk(0, [E((1949, 2))], fsk=[st('害怕')]); b.set_stages(1, [2, 0, 1, -1, 0, 3]); b.set_stages(0, [1, 0, 0, 0, 0, 0]); b.step(0, N); assert b.stages(0) == [3, 0, 1, 0, 0, 3] and b.stages(1) == [2, 0, 1, -1, 0, 3]
     b.step(N, 0); b.step(N, 0); assert not b.status(0, '害怕'); b.step(N, 0); assert b.status(0, '害怕')                                             # 免疫下 2 次异常
     b = mk(0, [E((1949, 2))], fsk=[st('害怕')]); b.step(0, 0); assert b.status(0, '害怕')
 
@@ -160,7 +160,7 @@ def test_glory_needs_fifth_and_first_time_only():
     b = god(E((2611,)), fifth=30469); b.step(0, N); assert not b.fx(0, GLORY)                                                                             # 没带神诏之诀别：不能储存
 
 def test_glory_decay_7310():
-    b = god(E((2611,), (2617,), (2618,), (2611,)), E((2620,))); b.step(0, N); assert (glory(b, 1), glory(b)) == (6, 6); b.step(N, N); b.step(N, N); assert glory(b) == 6 and glory(b, 1) == 6
+    b = god(E((2611,), (2617,), (2618,), (2611,)), E((2620,))); b.step(0, N); assert (glory(b, 1), glory(b)) == (6, 6); b.step(N, N); b.step(N, N); assert glory(b) == 6 and glory(b, 1) == 6      # 只有处于神灵系时才逐回合减半（2026-12-28 实战图标 227）
 
 POW = [0, 22, 60, 60, 80, 117, 140, 180]
 def test_2468_power_and_effects():
@@ -326,7 +326,7 @@ def test_2441_reflect_flips():
 
 def test_2193_2445_2461():
     b = mk(0, [E((2193, 100, 14, 3, 0, 1, 1, 1, 1, 1, 1, 2)), NOP], fsk=[NOP]); b.step(0, N); assert b.status(1, '狂暴') and b.stages(0) == [1] * 6; b.step(1, N); b.step(1, N); b.step(1, N); assert b.stages(0) == [3] * 6
-    b = mk(0, [E((2193, 100, 14, 3, 0, 1, 1, 1, 1, 1, 1, 2)), NOP], fsk=[NOP]); b.set_stages(0, [1, 0, 0, 0, 0, 0]); b.step(0, 0); assert not b.statuses(1) and not b.get('fx', 0, -1, 478)
+    b = mk(0, [E((2193, 100, 14, 3, 0, 1, 1, 1, 1, 1, 1, 2)), NOP], fsk=[NOP]); b.set_stages(0, [1, 0, 0, 0, 0, 0]); b.step(0, 0); assert not b.statuses(1) and not b.get('fx', 0, -1, 478)          # 处于提升：整条不执行，也没有封属（ 五次）
     lose = E((33,)); b = mk(0, [E((2445, 100, 8, 3)), NOP], fsk=[lose]); b.set_stages(0, [1] * 6); b.step(0, 0); assert b.status(0, '睡眠') and b.stages(0) == [0] * 6                                       # 处于提升：自己睡眠
     b = mk(0, [E((2445, 100, 8, 3)), UP], fsk=[lose]); b.step(0, N); b.step(1, 0); assert not b.statuses(0) and b.stages(0) == [0] * 6     # 不处于提升：同样整条不执行                                                                  # 未触发：提升无法被消除
     b = sleepy(NOP); b.set_stages(0, [1] * 6); b.step(0, N); assert b.status(1, '睡眠') and not b.status(0, '睡眠') and b.get('w', 0, -1, 2) == 1                                                     # 自己的 2441 把它反弹给对手
@@ -422,7 +422,7 @@ def test_1802():
     b = mk(0, [NOP], fsk=[hit(power=2000), hit(power=300)], team=(0,), stats=FAST, fstats=BIG); b.step(0, 0); b.step(6, N); assert b.get('atk_last', 0) == 0                                                                    # 上回合被打的是另一只
 
 
-
+# ───── 第 7 批独立核对改正的地方（docs/核对/第7批_F1.md、第7批_F2.md） ─────
 def test_check_late_attack_buff_is_not_extended():               # 术语表“回合类效果”：当次就用上了，后出手也不多给 1 回合
     b = mk(0, [hit((1183, 2, 100), power=20), hit(power=20)], stats=(9000, 300, 200, 300, 200, 50), fstats=BIGF, fsk=[NOP]); b.set_stages(0, [0, 0, 0, 0, 0, -1])
     d = [];

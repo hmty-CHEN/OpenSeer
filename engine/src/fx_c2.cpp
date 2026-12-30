@@ -1,6 +1,6 @@
 // 第5批 B：雷伊、阿克希亚、沧岚、奥菲利娅、佩特菲德、涂蝶、霍德尔、堕息·迹、萨瑞卡、百罗鬼帝、机械塔克林、迹、
 // 西塔伦、杰洛恩、莫伊莱、艾欧丽娅、哈肯萨、王之哈莫、丽莎布布、东辉、埃斯宾诺、费德约克、迪斯伯德、安卡。
-
+// 近似和未做到的内容见 docs/近似/c2.md。
 #include "seer.h"
 namespace seer {
 namespace {
@@ -151,7 +151,7 @@ SOULMARK(2141, hooks({H_ROUND_START, H_PRE, H_UP, H_DOWN, H_PINK_IN, H_DEFEATED,
     case H_DOWN: if (foe_atk(b, me)) b.cx.down += 50; break;
     case H_PINK_IN: if (b.pk.kind == K_FIX) b.pk.amt -= b.pk.amt / 2; break;
     case H_DEFEATED: defeated_fx(b, me); break;
-    case H_NOT_DEFEATED: if (carries(p, 2569) && kill_pets(b, o)) defeated_fx(b, me); break;
+    case H_NOT_DEFEATED: if (carries(p, 2569) && kill_pets(b, o)) defeated_fx(b, me); break;   // 极度·冰点：对方有含秒杀特性的精灵时，不用被击败、也不用放这一招，每回合末都触发（ 第 1 局 11 个回合）
   }
 }
 FX_USE(2568) { if (reverse_down(b, me)) seal_attr(b, opp(me), a[0]); }
@@ -208,7 +208,7 @@ FX_ON(X_1850, H_UP, H_AFTER) { if (!my_atk(b, me)) return; if (h == H_UP) b.cx.u
 SOULMARK(1940, hooks({H_APPEAR, H_PRE, H_LETHAL, H_AFTER, H_ST_IN, H_KILL2, H_DEFEATED2, H_UP, H_DOWN, H_PINK_OUT, H_PINK_IN, H_ST_TRY, H_TURN_END}), sm_1940,
          hooks({H_APPEAR, H_LETHAL, H_AFTER, H_ST_IN, H_KILL2, H_DEFEATED2, H_UP, H_TURN_END})) {
   const int o = opp(me); const bool on = &p == &P(b, me); const bool sup = on ? p.v[4] != 0 : !ally_mute(b, me);
-  if (h == H_TURN_END) {
+  if (h == H_TURN_END) {                                                             // 命运晨星：持有者在场时每回合 -1，减少后每剩 1 层回 100；场下不减（魂印原文“持有者在场时”；2026-12-28 起 16 局实战里场下剩余支援次数只减不回）
     if (!on) bench_point(b, me); else if (p.v[1] > 0) heal(b, me, 100 * --p.v[1]);
     return;
   }
@@ -239,7 +239,7 @@ SOULMARK(1940, hooks({H_APPEAR, H_PRE, H_LETHAL, H_AFTER, H_ST_IN, H_KILL2, H_DE
       }
     } break;
     case H_KILL2: if (sup && P(b, me).hp > 0) if (const int k = support(b, me, p)) heal_frac(b, me, 35 * k, 100); break;
-    case H_DEFEATED2:
+    case H_DEFEATED2:                                                                // 星命之愿：作用在对手身上，对方的帝皇铠甲、水之掩藏挡不住（2026-12-28 实战 4 次）
       if (!on && !bench_mute(b)) if (support(b, me, p, false)) { dispel(b, me, o); pp_zero_rand(b, me, o, 1); }
       break;
     case H_UP:
@@ -599,7 +599,7 @@ SOULMARK(1509, hooks({H_APPEAR, H_BATTLE_END}), sm_1509) {
       for (int k = 0; k < 3; k++) { const int x = st_draw(b, m); for (int i = 0; i < (int)sizeof CTRL_LIST; i++) if (CTRL_LIST[i] == x) t->a[2] |= (i16)(1 << i); }
     }
     if (open & 2) plain(bind_next(b, me, BK_FOE_PRIO, 1, {1}, 1509));
-    if (open & 4) next_fx(b, me, BK_NO_SWITCH, 1, {}, 1509);
+    if (open & 4) bind_next(b, me, BK_NO_SWITCH, 1, {}, 1509);                      // 锁切换绑对手，同 2080
     if (b.turn == p.w[0]) { plain(bind_next(b, me, X_PRIOOFF, 1)); t->a[5] = 1; }
   }
   if (t->a[5] && !t->a[3]) pp_add_all(b, me, 1);
@@ -660,7 +660,7 @@ SOULMARK(1898, hooks({H_PRE, H_AFTER, H_TURN_END, H_PRIO}), sm_1898) {
     case H_PRE:
       if (b.cx.atk != me) break;
       p.w[0] = b.cx.slot >= 0 && p.pp[b.cx.slot] >= p.ppmax[b.cx.slot];
-      if (p.w[2] == b.turn) fix_dmg(b, me, o, 350);
+      if (p.w[2] == b.turn) fix_dmg(b, me, o, 350);   // “使用技能时”是命中前时点（12 表 02[6]、02[31]），早于技能效果（实战 、）
       break;
     case H_AFTER:
       if (b.cx.atk != me || !b.cx.hit || P(b, o).hp <= 0) break;
@@ -669,7 +669,7 @@ SOULMARK(1898, hooks({H_PRE, H_AFTER, H_TURN_END, H_PRIO}), sm_1898) {
       break;
     case H_TURN_END:
       if (p.hp <= 0) break;
-      if (hp_below(b, me, 1, 2)) p.w[1] = (i16)(b.turn + 1); else if (hp_above(b, me, 1, 2)) p.w[2] = (i16)(b.turn + 1);
+      if (hp_below(b, me, 1, 2)) p.w[1] = (i16)(b.turn + 1); else if (hp_above(b, me, 1, 2)) p.w[2] = (i16)(b.turn + 1);   // 按恢复之前的体力判断（实战 ：324 回到 674，得到的是先制+1）
       heal(b, me, 350);
       break;
     case H_PRIO: if (p.w[1] == b.turn) b.prio[me] += 1; break;
@@ -706,7 +706,7 @@ SOULMARK(1499, hooks({H_ROUND_START, H_BATTLE_END, H_OPP_ENTER}), sm_1499) {
     case H_BATTLE_END: if (p.hp <= 0) break; if (p.w[0] == b.turn) { wheel_jie(b, me, 0); wheel_jie(b, me, 1); } else wheel_jie(b, me, rnd(b, 0, 1)); break;
   }
 }
-FX_WHILE(1454, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)rnd(b, a[0], a[1]); }
+FX_WHILE(1454, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], a[1]); } }
 FX_USE(1454) { const int hits = b.cx.hits; for (int k = 0; k < hits && P(b, opp(me)).hp > 0; k++) if (chance(b, a[2])) fix_dmg(b, me, opp(me), a[3]); }
 FX_USE(1727) { if (inflict(b, me, opp(me), a[1], a[0]) != INF_OK) count_fx(b, me, X_1727, a[2], {a[3]}); }
 FX_ON(X_1727, H_BLOCK) {
@@ -844,7 +844,7 @@ void espino_react(B& b, int me) {
     if (!got) return;
     int top = 0; for (int i = 0; i < 5; i++) if (p.sk[i]) top = std::max<int>(top, p.pp[i]);
     bool zero = false; for (int i = 0; i < 5; i++) if (p.sk[i] && p.pp[i] == top) { pp_sub(b, me, i, got); zero |= p.pp[i] == 0; }
-    if (zero) plain(bind_fx(b, me, X_NOHEAL, 2));
+    if (zero) plain(bind_fx(b, me, X_NOHEAL, 2));   // 魂印给的 2 回合：不是回合类效果，自己的深度宁谧也消不掉、不算“消除成功”
     return;
   }
   int got = 0; for (int i = 0; i < 5; i++) got += pp_sub(b, o, i, 1);
@@ -1002,7 +1002,7 @@ FX_USE(1245) {
 FX_WHILE(1108, H_POWER) {
   if (b.cx.atk != me) return;
   int k = 0; for (int i = 0; i < 6; i++) k += P(b, me).stage[i] > 0;
-  b.cx.hits = (i8)(b.cx.hits + a[0] * k + a[1] * __builtin_popcountll(P(b, opp(me)).stmask & ST_WEAK));
+  b.cx.varied = 1; b.cx.hits = (i16)(b.cx.hits + a[0] * k + a[1] * __builtin_popcountll(P(b, opp(me)).stmask & ST_WEAK));
 }
 FX_USE(576) { react_fx(b, me, 576, a[0], {a[1]}); }
 FX_ON(576, H_BLOCK) { if (foe_atk(b, me) && b.cx.dmg < t.a[0]) block_dmg(b); }

@@ -21,7 +21,7 @@ from .memory import EV, K, M, MS
 T = 1 + 6 + 9 + 5 + K
 SORT = json.loads((Path(__file__).parent / "data/fx_sort.json").read_text())  # 效果编号: [[第几个参数是种类, 0 异常编号 / 1 幕的颜色 / 2 系别 / 3 二选一之类的小编号 / 4 位掩码], ...]，最多两个
 KINDS = 5  # 对手动作类别：攻击、属性、换人、用药、其他
-EXTRA = ("swap",)  # 只在训练时用的预测头，推理快照不带
+EXTRA = ("swap",)  # 只在训练时用的预测头，给实战和历史版本的文件里不带
 LATER = ("kit", "swap", "belief")  # 后来加的模块，旧文件里没有，补上不改变输出的初值
 TRAITS = 24  # 养成特性的种类数，留了余量
 MIDDLE = 3  # 第几层之后估计对手的隐藏量

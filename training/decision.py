@@ -12,6 +12,7 @@ from .draft import pack
 from .policy import load
 from .position import Position, check, number, observations, pet_id, pet_name, roster, specs, vector
 from .ppo import forward, tensors
+from .rollout import Rollout, settings
 
 
 def result(logp, legal, labels, **extra):
@@ -26,7 +27,9 @@ def result(logp, legal, labels, **extra):
 class Policy:
     """每个实例维护一局。start 重置局面，draft 和 predict 不推进对局。"""
 
-    def __init__(self, path):
+    def __init__(self, path, *, rollout=False):
+        self.rollout_config = settings(rollout)
+        self.rollout = Rollout()
         self.battle, self.draft = load(path, device="cpu")
         self.position = None
 
@@ -56,7 +59,7 @@ class Policy:
             phase="ban" if step < 3 else "lead" if step == 3 else "pick",
         )
 
-    def _predict(self, pos, side, allowed):
+    def _predict(self, pos, side, allowed, search):
         phase = pos.peek("phase")
         if phase == 2:
             return {
@@ -78,7 +81,7 @@ class Policy:
         check(legal, "没有可用动作")
         logp, value = forward(self.battle, x)
         check(torch.isfinite(value).all().item(), "胜平负估计产生了非有限数值")
-        return result(
+        output = result(
             logp[0],
             legal,
             pos.labels(side),
@@ -86,6 +89,9 @@ class Policy:
             step=pos.turns,
             wdl=value[0].float().softmax(-1).tolist(),
         )
+        if search is not None:
+            output["rollout"] = self.rollout.search(self.battle, pos, side, x, output, search)
+        return output
 
     def _rebuild(self, pos, actions):
         """候选中有新的精灵出场时，替换尚未确认的位置，按原顺序重新推演。"""
@@ -134,6 +140,7 @@ class Policy:
             return self._pick(**args)
         side = number(args.pop("side", 0), 0, 1, "side")
         allowed = args.pop("allowed", None)
+        search = settings(args.pop("rollout")) if "rollout" in args else self.rollout_config
         if op == "start":
             state = observations(args.pop("state", None))
             check(
@@ -143,7 +150,7 @@ class Policy:
             pos = Position(**args)
             if any(state):
                 pos.apply(state)
-            output = self._predict(pos, side, allowed)
+            output = self._predict(pos, side, allowed, search)
             self.past = []
             self.opening = None
             if any(pos.assumed):
@@ -158,8 +165,8 @@ class Policy:
         check(op in ("step", "predict"), "op 应为 start、step、predict 或 draft")
         check(pos is not None, "请先提交 start")
         if op == "predict":
-            check(not args, "predict 只接受 side、allowed")
-            return self._predict(pos, side, allowed)
+            check(not args, "predict 只接受 side、allowed、rollout")
+            return self._predict(pos, side, allowed, search)
         check(
             "actions" in args and args["actions"] is not None and args.keys() <= {"actions", "state"},
             "step 需要 actions，可附 state",
@@ -172,7 +179,7 @@ class Policy:
         pos.mem = copy.deepcopy(mem)
         try:
             error = pos.apply(seen, args["actions"])
-            output = dict(self._predict(pos, side, allowed), mismatch=error)
+            output = dict(self._predict(pos, side, allowed, search), mismatch=error)
         except Exception:
             pos.env.load(0, saved)
             pos.mem, pos.x, pos.frame, pos.turns = mem, x, frame, turns
@@ -195,9 +202,10 @@ class Policy:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("weights", help="与当前分支匹配的 NPZ 权重")
+    parser.add_argument("--rollout", action="store_true", help="默认对每次对战查询启用短推演")
     args = parser.parse_args()
     torch.set_num_threads(2)
-    policy = Policy(args.weights)
+    policy = Policy(args.weights, rollout=args.rollout)
     for line in sys.stdin:
         try:
             output = policy.respond(json.loads(line))

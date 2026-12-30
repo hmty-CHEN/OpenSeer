@@ -1,4 +1,4 @@
-"""五轮排查（2026-12-27）改过的地方，每条一个断言。"""
+"""五轮排查（2026-12-27）改过的地方，每条一个断言。依据写在 docs/近似/g.md 和 docs/排查记录.md。"""
 from seer_env import *
 from seer_env import custom_skill
 from test_g1 import mk, dmg, got, st, hp0, add, taken, first_of, freq, P, D, N, HIT, SPC, NOP, FAST, SLOW, TY
@@ -6,7 +6,7 @@ from test_g2 import pre, hp, up1, up0, dn0
 FANG, SOAK = 5140, 4706
 
 
-def test_items_locked():
+def test_items_locked():                                            # 瘫痪、凝滞：不能切换，但能用药（2026-12-28 实战 3 次，推翻 2024 年文章的“不能嗑药”）
     for s, sw in (('瘫痪', 0), ('凝滞', 0), ('沉默', 1)):
         b = mk(bench=1); assert {6, 12, 13, 14} <= set(b.legal(0)); b.set_status(0, s, 3); b.set_hp(0, 500); b.step(NOP, NOP); m = set(b.legal(0)); assert {12, 13, 14} <= m and (6 in m) == bool(sw), (s, m)
     b = mk(bench=1); b.set_status(0, '瘫痪', 3); b.set_hp(0, 500); b.step(12, NOP); assert not b.status(0, '瘫痪') and b.hp(0) == 670 and '无法行动' not in b.log, b.log      # 修：解掉瘫痪，恢复 170

@@ -43,7 +43,7 @@ def mk(me=0, sk=(), foe=0, fsk=(), team=(), fteam=(), stats=ME, fstats=FOE, det=
     a = [spec(me, skills=sk or None, stats=stats)] + [spec(p, stats=ME, skills=tsk or None) for p in team]
     b = [spec(foe, skills=fsk or None, stats=fstats, res=res)] + [spec(p, stats=FOE, skills=fsk or None, trait=ftrait) for p in fteam]
     g = Battle(a, b, det=det, seed=seed)
-    if foe in TEST_FOES: g.set('sm', 0, 1)
+    if foe in SPAR: g.set('sm', 0, 1)
     return g
 
 
@@ -63,11 +63,11 @@ def lost(b, side):
     return b.get('hpmax', side) - b.hp(side)
 
 
-def find_pet(pred):                        # 按属性找一只精灵作测试对手；它的魂印由 mk() 关掉，避免干扰
-    TEST_FOES.add(p := next(p for p in PETS if p and pred(ptype(p)))); return p
+def find_pet(pred):                        # 按属性找一只精灵当陪练；它的魂印由 mk() 关掉，避免干扰
+    SPAR.add(p := next(p for p in PETS if p and pred(ptype(p)))); return p
 
 
-TEST_FOES = set()
+SPAR = set()
 
 
 def ptype(pid):
@@ -725,8 +725,9 @@ def test_1357_para():
 def test_1357_active_switch():
     b = mk(4126, [nop()], fsk=[nop()], team=[0], tsk=[hit(100), nop()]); b.step(5 + 1, 0)
     assert b.fx(0, 4724) and not b.fx(0, 4725)
-    h = b.hp(1); b.step(0, 0); assert b.get('prio', 0) == 2 and h - b.hp(1) == base(100) + 95
-    b.set_hp(0, 100); pp = b.pp(1); b.step(1, 0); assert b.hp(0) == 100 + 95 and b.pp(1)[0] == 0
+    blood = ME[5] * 70 // 100
+    h = b.hp(1); b.step(0, 0); assert b.get('prio', 0) == 2 and h - b.hp(1) == base(100) + blood
+    b.set_hp(0, 100); pp = b.pp(1); b.step(1, 0); assert b.hp(0) == 100 + blood and b.pp(1)[0] == 0
     b.step(5 + 0, N); assert b.fx(0, 4725) and not b.fx(0, 4724)                 # 主动换上场：神王血盾
 
 
@@ -999,7 +1000,7 @@ def test_2147_record():
 
 
 def test_2147_record_gone_after_leave():
-
+    # 胜之道换下就没了（2026-12-28 实战 、）
     b = mk(4947, [nop()], foe=4766, fsk=[hit(100), nop()], team=(0,)); b.step(N, N); b.set('v', 1, 0, -1, 0); b.step(6, N)
     assert b.get('v', 0, 0, 0) == 0
 

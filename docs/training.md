@@ -18,6 +18,7 @@ GPUS=0 training/launch.sh --out runs/check --quick-eval --envs 16 --steps 16 --b
 | 单卡训练 | `CUDA_VISIBLE_DEVICES=0 GPUS=1 training/launch.sh --out runs/single` | 单进程采样和更新 |
 | 双卡 | `CUDA_VISIBLE_DEVICES=0,1 GPUS=2 training/launch.sh --out runs/dual` | 每卡一个进程，跨卡平均梯度 |
 | 四卡，每卡四个进程 | `GPUS=4 SEER_PER_CARD=4 training/launch.sh --out runs/shared` | 共 16 个进程，每卡第一个负责更新，同卡其他进程参与采样 |
+| 四卡，采样与更新并行 | `GPUS=4 SEER_PER_CARD=5 SEER_PIPE=1 training/launch.sh --out runs/pipeline` | 每卡一个进程更新，其余进程同时采样下一批 |
 
 - 单卡和多卡共享 [training/run.py](../training/run.py)、[PPO](../training/ppo.py) 与[选人训练](../training/draft.py)。[启动脚本](../training/launch.sh)按卡数和每卡进程数选择普通 Python 或单机 torchrun。加上 `DRY_RUN=1` 可检查将执行的命令。
 - GPU 模式需要支持 BF16 的 CUDA 显卡、匹配的 PyTorch 和本机编译工具链。每卡一个进程时启动检查要求空闲显存大于 8 GiB，多进程时每次检查要求大于 4 GiB。检查值不保证能容纳全部对手和图缓存。显存不足先用每卡一个进程，再减小 `--envs` 和 `--batch`。
@@ -43,9 +44,26 @@ GPUS=1 training/launch.sh --out runs/single --resume
 
 恢复前保持引擎动态库和网络结构不变。改变进程总数或并行环境数会舍弃未完成的对局。短跑目录续训时保持 `--quick-eval` 及原训练参数，并提高或取消 `--target`。只恢复自己创建并可信的目录，评测缓存使用 Python pickle。
 
+## 训练期间调整
+
+训练在批次边界读取参数更新。可用以下命令查看支持的键、修改当前熵权重和撤销修改。已应用的覆盖项存入检查点，可在 `hot-applied.json` 中核对。
+
+```bash
+python -m training.hot show runs/single
+python -m training.hot set runs/single ppo.now.entropy=0.006
+python -m training.hot reset runs/single ppo.now.entropy
+```
+
+启动时添加 `SEER_MANAGED=1` 可把引擎固定到本次运行目录。第一次存盘后，可在另一终端提交独立构建的新引擎目录。训练会在批次边界存盘，迁移脚本比较新旧模型对同一批局面的输出，通过后切换并续训。需要支持原子交换目录的 Linux 文件系统。旧运行目录保存在同级的 `.swap-` 归档中。
+
+```bash
+GPUS=1 SEER_MANAGED=1 training/launch.sh --out runs/managed
+python -m training.hot engine runs/managed /path/to/updated/engine
+```
+
 ## 导出与验证
 
-阶段结束或入池时生成推理快照。把下面的路径换成实际产生的文件名。导出使用独立 NPZ，只接受与引擎和网络配置匹配的策略。
+阶段结束或入池时生成 `policy-*.pt`，使用策略的短期滑动平均。训练还滚动保存长期滑动平均 `live-*.pt`。把下面的路径换成实际产生的文件名。导出使用独立 NPZ，只接受与引擎和网络配置匹配的策略。
 
 ```bash
 python -m training.policy export runs/single/policy-1000000.pt policy.npz

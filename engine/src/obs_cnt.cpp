@@ -21,6 +21,7 @@ constexpr CntF shown(u8 s, const char* n) { return {s, C_SHOWN, 0, 1, n}; }
 struct Row { int id; std::vector<CntF> f; };
 const std::vector<Row>& sm_rows() {
   static const std::vector<Row> R = {
+    {1672, {calc(W(0))}},  // 恶鬼·图伽：回合开始时对手的异常数
     {1598, {on(W(0), "下次轮舞为偶数次"), on(W(1), "上回合使用过攻击技能"), calc(W(2)), calc(W(3))}},
     {1783, {calc(W(0)), calc(W(1)), calc(W(2))}},
     {1747, {calc(W(0))}},

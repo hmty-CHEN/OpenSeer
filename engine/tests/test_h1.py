@@ -1,4 +1,4 @@
-"""第六轮（2026-12-27，没有定论的条目重新查资料）改过的地方。"""
+"""第六轮（2026-12-27，没有定论的条目重新查资料）改过的地方。依据写在 docs/排查记录.md。"""
 from seer_env import *
 from seer_env import custom_skill
 from test_g1 import mk, FAST, SLOW, NOP, N
@@ -133,7 +133,7 @@ def test_1109_at_turn_end():                                        # 旧式“�
 def test_tianzun_expel():                                           # 天尊被击败时辛还在：辛死亡并驱逐对手（术语表“辛”）
     a = custom_skill(0, '物理', 160); b = Battle([spec(0, skills=[a], stats=FAST), spec(0, skills=[a])], [spec(3788, skills=[a], stats=SLOW), spec(0, skills=[a])]); b.set_hp(1, 1); b.step(0, 0)
     assert b.get('dead', 1, 0) == 1; b.step(N, 6); assert b.get('act', 0) == 0 and b.get('expel', 0) == 1, b.log
-    h = b.hp(1); b.step(N, 0); assert b.get('act', 0) == 1 and b.hp(1) == h and b.hp(0) < b.get('hpmax', 0, 1), b.log
+    h = b.hp(1); b.step(N, 0); assert b.get('act', 0) == 1 and b.hp(1) == h and b.hp(0) < b.get('hpmax', 0, 1), b.log      # 对手补位后照常出招，被驱逐的一方这回合只换人（实战 4 次）
 
 
 def test_sp_vs_hundi():                                             # 灵神SP 的固定、百分比伤害“视为致死”：混沌地王觉醒受大额粉伤后的回血不触发
@@ -155,7 +155,7 @@ def test_2405_on_appear():                                          # “登场�
 
 
 
-def test_zero_crit_skill():
+def test_zero_crit_skill():                                         # 客户端配置里致命率写 0 的技能（承影等）：基础致命率就是 0，生成数据时不能补成 1/16
     import pathlib, re
     row = re.search(r'\{38624,[^}]*\}', (pathlib.Path(__file__).parents[1] / 'gen/data.inc').read_text()).group(0).strip('{}').split(','); assert row[8] == '0', row
 

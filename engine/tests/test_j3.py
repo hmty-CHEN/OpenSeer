@@ -1,4 +1,4 @@
-"""第 3 组（fx_j3.cpp）27 只精灵。断言来自官方描述；"""
+"""第 3 组（fx_j3.cpp）27 只精灵。断言来自官方描述；依据不足处见 docs/近似/j3.md。"""
 from seer_env import *
 from seer_env import custom_skill, PETS
 from seer_env import _lib as L

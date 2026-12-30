@@ -1,4 +1,4 @@
-"""规则回归测试。"""
+"""第三批作者回答核对与实战录像修正（engine/docs/复核/c_第三批.md）。每条注明依据与日期。"""
 from seer_env import *
 from seer_env import custom_skill
 
@@ -15,7 +15,7 @@ def duel(my, their=None, **kw):
     return Battle([a, spec(0, stats=A)], [spec(skills=their or [nop()], stats=D)])
 
 
-
+# ───── 恢复体力并造成等量伤害：按实际恢复量（2026-12-28 实战录像） ─────
 def moon(effect, hurt, pre=False, **kw):
     """我方缺 hurt 点体力时用带 effect 的属性技能，返回 (回血量, 对手掉血量)。pre=True 表示回合类：先开，下回合再出手。"""
     k = custom_skill(1, effects=[effect]); b = duel([k, nop()], **kw)
@@ -100,7 +100,7 @@ def test_moon_2060():
     assert 3000 - b.hp(1) == 100, b.hp(1)
 
 
-
+# ───── 同源护盾只刷新不叠加（2026-12-28 实战录像；rpid 304687014657，2026-07-03） ─────
 def shield_twice(effect, other=0):
     k = custom_skill(1, effects=[effect]); b = duel([k])
     b.set('shield', other, 0); b.step(0, 0); x = b.get('shield', 0); b.step(0, 0)
@@ -127,7 +127,7 @@ def block_heal(b):
 def test_moon_1005_healing_blocked():
     k = custom_skill(1, effects=[(1005, 4)]); b = duel([k])
     block_heal(b); b.set_hp(0, 2000); b.step(0, 0)
-    hm = b.get('hpmax', 0); assert (b.hp(0), b.hp(1)) == (2000, 3000 - min(hm // 4, hm - 2000)), (b.hp(0), b.hp(1))
+    hm = b.get('hpmax', 0); assert (b.hp(0), b.hp(1)) == (2000, 3000 - min(hm // 4, hm - 2000)), (b.hp(0), b.hp(1))   # 自己不回，伤害照打（ 实战）
     b = duel([k]); block_heal(b); b.set_hp(0, hm - 7); b.step(0, 0); assert b.hp(1) == 3000 - 7                           # 溢出的不算
 
 
@@ -299,7 +299,7 @@ def test_boost_trait_triggers_on_miss():
     assert n > 0, n
 
 
-
+# ───── 2026-12-28 实战录像：1040、混沌索伦森 728 ─────
 def judgment(pct, their=None, hp=None):
     k = custom_skill(1, effects=[(1040, pct, 7, 1)]); b = duel([k], their)
     if hp: b.set_hp(1, hp)

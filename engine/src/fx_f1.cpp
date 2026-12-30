@@ -1,4 +1,4 @@
-
+// 第五特训、特训（额外技能）、能力强化、微光秘境技能一批的效果。依据不足的做法记在 docs/近似/f1.md
 // 依赖别组私有状态的几条写在原文件里：2438/2439（fx_b1）、2323/2324（fx_c2）、1894（fx_e2）、2507（fx_e1）、2415/2416（fx_a2）
 #include "seer.h"
 namespace seer {
@@ -30,7 +30,7 @@ void run_skill_while(B& b, int me, int skill_id, int h) { each_eff(skill_id, [&]
 // ═════════ 通用小效果 ═════════
 FX_USE(5) { if (chance(b, a[1])) { if (a[2] < 0) drop(b, me, opp(me), a[0], -a[2]); else boost(b, opp(me), a[0], a[2]); } }
 FX_USE(10) { inflict(b, me, opp(me), S_PARA, a[0]); }
-FX_WHILE(31, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)rnd(b, a[0], std::min<int>(a[1], 120)); }
+FX_WHILE(31, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], std::min<int>(a[1], 120)); } }
 FX_USE(36) { if (chance(b, a[0])) kill(b, me, opp(me)); }
 FX_USE(417) { turns_fx(b, me, 417, a[0] + 1, {a[1]}); }                                // 技能文本写 3 回合，参数为 2（同 470）
 FX_ON(417, H_AFTER) { if (my_atk(b, me) && b.cx.hit && b.cx.dealt > 0) heal(b, me, b.cx.dealt * t.a[0] / 100, true); }
@@ -44,7 +44,7 @@ FX_ON(491, H_DOWN, H_PINK_IN, H_XDMG) {
 }
 FX_USE(603) { inflict(b, me, opp(me), a[1], a[0], a[2]); }
 FX_WHILE(609, H_POWER) { if (b.cx.atk == me && has_st(b, opp(me), a[0])) b.cx.power = (i16)(b.cx.power * 2); }
-FX_WHILE(610, H_PRIO) { if (type_mul(P(b, opp(me)).type, P(b, me).type0) > 1.f) b.prio[me] += a[0]; }
+FX_WHILE(610, H_PRIO) { if (type_mul(P(b, opp(me)).type, P(b, me).type0) > 1.f) b.prio[me] += a[0]; }   // 自身按原本的系别判断：灵神变成神灵系后对上次元系仍有先制（ 第 3 局第 28 步）
 FX_WHILE(633, H_AFTER) { if (my_hit(b, me) && (a[0] == 1 ? b.cx.dealt > a[1] : b.cx.dealt < a[1])) heal(b, me, b.cx.dealt * a[2] / 100, true); }
 FX_USE(690) { next_fx(b, me, 690, a[0]); }
 FX_ON(690, H_UP_LOST, H_VALID) {                                                       // 触发后持续到本效果结束
@@ -62,7 +62,7 @@ FX_ON(1804, H_SPEED, H_PRE, H_USE_END) {
   else if (my_atk(b, me)) { if (h == H_PRE) b.inv_up[opp(me)] = 63; else use_cnt(b, me, t); }
 }
 FX_USE(1949) {
-  int k = 0; for (int i = 0; i < 6; i++) { const int v = P(b, opp(me)).stage[i], d = v - P(b, me).stage[i]; if (v > 0 && d > 0) k += boost(b, me, i, d); }
+  int k = 0; for (int i = 0; i < 6; i++) if (const int v = P(b, opp(me)).stage[i]; v > 0) k += boost(b, me, i, v);   // 复制是叠加上去（：自身 +1、对手 +1 → +2，再一次 → +3）
   if (k) count_fx(b, me, E_IMM_ST_N, a[0]);
 }
 FX_USE(1953) { if (has_down(b, opp(me))) set_power(b, b.cx.power * (100 + a[0]) / 100); }
@@ -112,7 +112,7 @@ void glory_revive(B& b, int side, int i) {                                      
   Timed* t = mark_of(b, side, i, MK_GLORY); if (!t || t->a[0] <= 0) return;
   Pet& p = b.s[side].pet[i]; if (i == b.s[side].act) cure(b, side); p.v[2] = 1; t->a[4] = (i16)b.turn; p.type = (u8)tix(TY_GOD); TR("    [%d] 第%d只变为神灵系", side, i + 1);
 }
-void glory_tick(B& b, int side, int i) {
+void glory_tick(B& b, int side, int i) {                                               // 处于神灵系时每回合开始减半：7→3→1→0，减完当场变回原系别，先于先制计算（、 第 4 局第 14 步：1 层复活的下一回合已经抢不到先手）；没变身时层数不动（2026-12-28 实战 4 局图标 227：22→44→66 一直不掉，133→131→30）
   Timed* t = mark_of(b, side, i, MK_GLORY); if (!t || t->a[0] <= 0 || !b.s[side].pet[i].v[2] || t->a[4] == b.turn) return;
   t->a[0] /= 2; Pet& p = b.s[side].pet[i]; if (!t->a[0] && p.v[2]) { p.v[2] = 0; p.type = p.type0; TR("    [%d] 失去神途之熠，恢复原系别", side); }
 }
@@ -141,6 +141,7 @@ FX_USE(2620) { kill_fx(b, me, 2620); }
 FX_ON(2620, H_KILL) { glory_gain(b, me, 2); }
 FX_USE(2612) {
   int k = 0; for (int s : {me, opp(me)}) k += clear_up(b, me, s) + clear_down(b, s);
+  if (k) redo_base(b);                                                           // 消掉的强化当次攻击就不算了（：自身攻击 +1 不进初伤，实战反推 676，旧版 1022）
   if (k / std::max<int>(1, a[0])) fix_dmg(b, me, opp(me), k / std::max<int>(1, a[0]) * a[1]);
 }
 FX_USE(2613) {
@@ -155,7 +156,7 @@ FX_WHILE(2614, H_FLOOR, H_DMG_PRE) {                                            
   b.cx.dealt = left; b.s[me].atk_dealt += left; if (left > 0) lose_hp(b, o, left, me, K_ATK);
 }
 FX_USE(2615) { react_fx(b, me, 2615, a[0], {a[1], a[2]}); }
-FX_ON(2615, H_HIT, H_ONHIT) { if (!foe_atk(b, me)) return; if (h == H_HIT) { if (chance(b, t.a[0])) b.cx.dodge = 1; } else inflict(b, me, opp(me), t.a[1]); }
+FX_ON(2615, H_HIT, H_ONHIT) { if (!foe_atk(b, me)) return; if (h == H_HIT) { if (chance(b, t.a[0])) b.cx.dodge = 1; } else inflict(b, me, opp(me), t.a[1]); }   // 命中的一刻就臣服，早于对手的技能效果，这一下造不成伤害（2026-12-28 实战 3 次）
 FX_USE(2616) { if (inflict(b, me, opp(me), a[1], a[0]) != INF_OK) bind_fx(b, me, E_SEAL_ATTR_T, a[2], {}, 2616); }       // 绑定对手
 FX_USE(2621) { const bool x2 = any_st(b, me) || any_st(b, opp(me)); boost_all(b, me, a[0] * (x2 ? 2 : 1)); if (x2) cure(b, me); }
 
@@ -219,12 +220,12 @@ FX_USE(2558) { if (clear_up(b, me, opp(me))) for (int i = 0; i < 3; i++) inflict
 
 // ═════════ 3739 玛洛迪斯：苍茫树海（己方）：a0 创造时给的临时体力上限 ═════════
 // 生命力 = 玛洛迪斯当前的临时体力上限（含其他来源），场上场下都算
-FX_ON(MK_TREE, H_HURT) { if (b.hu.kind == K_TRUE && b.hu.amt > 0) { dispel(b, me, opp(me)); clear_up(b, me, opp(me)); } }
+FX_ON(MK_TREE, H_HURT) { if (b.hu.kind == K_TRUE && b.hu.amt > 0) { dispel(b, me, opp(me)); clear_up(b, me, opp(me)); } }   // 印记本身的效果，薇尔诗在场也触发（opus 见 docs/近似/f1.md）
 void tree(B& b, int me, Pet& p, int h) {                                               // 由魂印 1017 在各时点调用（场上、场下、阵亡都可能）
   const bool on = &p == &P(b, me); const int i = (int)(&p - b.s[me].pet), o = opp(me); Timed* t = find_fx(b, me, MK_TREE);
   if (h == H_APPEAR) {
     if (t || !carries(p, 2190)) return;
-    const int x = (int)p.hpmax0 * 21 / 100;  add_hpmax(b, me, x); heal(b, me, x); add_fx(b, me, MK_TREE, -1, -1, FOREVER, {x}); TR("    [%d] 创造苍茫树海", me); return;
+    const int x = (int)p.hpmax0 * 21 / 100; /* 按自身原本的体力上限，不含别的临时上限（ 第 1 局第 10 步：1085→1312） */ add_hpmax(b, me, x); heal(b, me, x); add_fx(b, me, MK_TREE, -1, -1, FOREVER, {x}); TR("    [%d] 创造苍茫树海", me); return;
   }
   if (!t) return;
   const int n = (p.hpmax - p.hpmax0) / 210;
@@ -274,7 +275,7 @@ FX_USE(2565) { const bool any = has_down(b, me); reverse_down(b, me); if (!any |
 // ═════════ 3491 梦天睡神·修普诺斯：零时诳语 ═════════
 NOOP(2441)   // 携带即生效，由魂印 1736 判定
 FX_USE(2193) {                                                                        // a0 概率 a1 异常 a2 回合 a4～a9 每回合的提升 a10 封属回合
-  if (has_up(b, me)) return;
+  if (has_up(b, me)) return;                                                            // 处于提升时整条不执行，也不算“未触发”（：有提升的 5 次都没有封属图标，没提升而狂暴被免疫的 2 次才有）
   if (inflict(b, me, opp(me), a[1], a[0]) == INF_OK) turns_fx(b, me, 433, a[2], {a[4], a[5], a[6], a[7], a[8], a[9]}, 2193);
   else react_fx(b, me, E_SEAL_ATTR_T, a[10], {}, 2193);
 }

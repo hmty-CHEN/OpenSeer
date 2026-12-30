@@ -1,4 +1,4 @@
-"""存疑判定复核后的修正：每条一个场景，出处见注释。"""
+"""存疑判定复核后的修正（docs/待办.md“存疑判定复核”）：每条一个场景，出处见注释。"""
 from seer_env import *
 from test_a2 import S, hit, NOP, mk, base, lost, N, ME, FOE, FEAR
 from test_check_a import own, bound, PID, ADV

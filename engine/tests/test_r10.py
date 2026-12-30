@@ -1,4 +1,4 @@
-"""r10：第 2 组后 13 只的交叉复核。"""
+"""r10：第 2 组后 13 只的交叉复核。来源见 docs/复核/r10.md。"""
 from seer_env import Battle
 from test_j2 import vs, attr, phy, null, dealt, N, FAST, SLOW
 

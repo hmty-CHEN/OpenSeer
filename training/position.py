@@ -241,6 +241,7 @@ class Position:
                 cand.append([INDEX[k] for k in pool])
                 slot.append([pool.index(k) for k in t[:, 0]])
             team.append(t)
+        self.teams = tuple(team)
         self.seed = number(seed, 0, 2**53 - 1, "seed")
         self.size = number(samples, 1, 512, "samples")
         self.turns = 0

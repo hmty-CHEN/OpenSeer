@@ -1,4 +1,4 @@
-
+// 1.2.0 第 1 组（j1）。自定义编号 5600～5699。原文歧义及取舍见 docs/近似/j1.md。
 #include "fx_g.h"
 namespace seer {
 namespace {
@@ -209,7 +209,7 @@ FX_USE(517) {
   const Pet& p = P(b, me); const int lost = (p.hpmax - p.hp) * 100 / std::max<int>(1, p.hpmax);
   inflict(b, me, opp(me), S_FEAR, a[0] + lost / std::max<int>(1, a[1]) * a[2]);
 }
-FX_WHILE(1141, H_POWER) { if (b.cx.atk == me) b.cx.hits = (i8)rnd(b, a[0], a[1]); }
+FX_WHILE(1141, H_POWER) { if (b.cx.atk == me) { b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], a[1]); } }
 FX_USE(1141) {
   const int hits = std::max<int>(1, b.cx.hits), pct = hits < a[4] ? a[5] : a[2], st = hits < a[4] ? a[6] : a[3];
   for (int i = 0; i < hits; i++) if (inflict(b, me, opp(me), st, pct) != INF_NOROLL) break;      // 只判定一次，免疫、抵抗后不再重掷（rpid 274621581281）
@@ -260,7 +260,7 @@ FX_WHILE(1544, H_PRIO) { if (has_shield(b, opp(me))) b.prio[me]++; }
 FX_WHILE(1546, H_POWER) {
   if (b.cx.atk != me) return;
   const int layers = P(b, me).sm == 1258 ? P(b, me).v[0] : 0;
-  b.cx.hits = (i8)rnd(b, a[0], std::min<int>(120, a[1] + a[2] * layers));
+  b.cx.varied = 1; b.cx.hits = (i16)rnd(b, a[0], std::min<int>(120, a[1] + a[2] * layers));
 }
 FX_WHILE(1547, H_PRIO) { if (P(b, me).sm == 1258) b.prio[me] += P(b, me).v[0] / 3; }
 FX_USE(1548) { kill_fx(b, me, 1548, {a[0]}); }

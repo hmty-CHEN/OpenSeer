@@ -1,4 +1,4 @@
-"""第 5 批 B（fx_c2）独立核对：期望值直接由机制解析、官方描述和时点表推出。"""
+"""第 5 批 B（fx_c2）独立核对：期望值直接由机制解析（sources/bilibili）、官方描述和时点表推出。"""
 from seer_env import *
 from seer_env.data import TRAITS
 from test_a2 import S, hit, NOP, mk, base, lost, N, ME, FOE

@@ -2,7 +2,8 @@
 
 - 各进程各打各的对局；样本用显存共享交给同卡的学习进程，不经过内存。
 - 各卡学习进程之间梯度取平均；同卡其他进程直接用学习进程那份参数（同一块显存），不用同步。
-- 对手战绩、队伍评分每批收齐后人人记同样的账，所以各进程的对手池、队伍库始终相同。
+- 对手战绩、队伍评分每批按进程号排序，只记一次，再把结果同步给所有进程。
+SEER_PIPE=1 时每卡第一个进程只管学习、不打对局，其余进程边学边打下一批，见 run.py 的 stream。
 单进程时（没有 WORLD_SIZE）全部直通，行为与原来一致。启动见 training/launch.sh。
 """
 
@@ -15,10 +16,15 @@ from torch.multiprocessing.reductions import reduce_tensor
 
 RANK, WORLD, LOCAL = (int(os.environ.get(k, d)) for k, d in (("RANK", 0), ("WORLD_SIZE", 1), ("LOCAL_RANK", 0)))
 PER = int(os.environ.get("SEER_PER_CARD", 1))
-if PER < 1 or WORLD < 1 or WORLD % PER or int(os.environ.get("LOCAL_WORLD_SIZE", WORLD)) != WORLD:
-    raise ValueError("仅支持单机，WORLD_SIZE 须为 SEER_PER_CARD 的正整数倍")
 CARDS, CARD = WORLD // PER, LOCAL // PER
 MAIN, LEAD = RANK == 0, RANK % PER == 0
+PIPE = PER > 1 and os.environ.get("SEER_PIPE") == "1"
+ACTS = not (PIPE and LEAD)  # 这个进程打不打对局
+ACTORS = [r for r in range(WORLD) if not PIPE or r % PER]  # 打对局的进程，按进程号排
+SEAT = ACTORS.index(RANK) if ACTS else 0  # 在上面排第几，检查点按这个顺序存取
+CLERK = (CARDS - 1) * PER  # 流水线里在学习空档记账的进程，放最后一张卡，和写盘的 0 号分开
+if PIPE and LEAD:  # 学习进程每批都有空等，让同卡采样的显卡任务先跑（MPS 的优先级，1 比默认低一档），要在用显卡之前设
+    os.environ.setdefault("CUDA_MPS_CLIENT_PRIORITY", "1")
 _leads = _wire = _card = None  # 学习进程之间（数字）、学习进程之间（梯度）、同卡之间
 
 
@@ -26,7 +32,8 @@ def start():
     global _leads, _wire, _card
     if WORLD == 1:
         return
-    torch.cuda.set_device(CARD)
+    if torch.cuda.is_available():
+        torch.cuda.set_device(CARD)
     if cores := os.environ.get("SEER_CORES"):  # 每个进程一段处理器核心，互不抢缓存。形如 0-3,96-99;4-7,100-103;…
         span = lambda s: range(int(s.split("-")[0]), int(s.split("-")[-1]) + 1)
         os.sched_setaffinity(0, {c for s in cores.split(";")[LOCAL].split(",") for c in span(s)})
@@ -65,9 +72,50 @@ def gather(x):
     return out
 
 
+def gather_main(x):
+    """仅主进程需要完整检查点，其他进程不接收也不反序列化。"""
+    if WORLD == 1:
+        return [x]
+    out = [None] * WORLD if MAIN else None
+    td.gather_object(x, out, dst=0)
+    return out
+
+
+def score_batch(local, score):
+    """学习使用 _card/_leads/_wire 子组时，WORLD 只做 CPU 记账，按 rank 顺序。
+    有采样进程时让 1 号进程算分，避免学习进程争用 Python 解释器。"""
+    if WORLD == 1:
+        return score([local])
+    owner = 1 if PER > 1 else 0
+    rows = [None] * WORLD if RANK == owner else None
+    td.gather_object(local, rows, dst=owner)
+    box = [score(rows) if RANK == owner else None]
+    td.broadcast_object_list(box, src=owner)
+    return box[0]
+
+
+def collect_at(x, dst):
+    """把对象收到一个进程，按进程号排好，其余进程拿到 None。"""
+    out = [None] * WORLD if RANK == dst else None
+    td.gather_object(x, out, dst=dst)
+    return out
+
+
+def announce(x, src):
+    """一个进程的对象发给所有进程。"""
+    box = [x]
+    td.broadcast_object_list(box, src=src)
+    return box[0]
+
+
 def wait():
     if WORLD > 1:
         td.barrier()
+
+
+def _drain():
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
 
 
 def _pack(x):
@@ -88,10 +136,10 @@ def hand(x):
     if PER == 1:
         return [x]
     if not LEAD:
-        torch.cuda.synchronize()
+        _drain()
     out = [None] * PER if LEAD else None
     td.gather_object(None if LEAD else _pack(x), out, dst=RANK - RANK % PER, group=_card)
-    return [x, *(_open(y) for y in out[1:])] if LEAD else None
+    return [*([] if PIPE else [x]), *(_open(y) for y in out[1:])] if LEAD else None
 
 
 def tell(x=None):
@@ -99,7 +147,7 @@ def tell(x=None):
     if PER == 1:
         return x
     if LEAD:
-        torch.cuda.synchronize()
+        _drain()
     box = [x]
     td.broadcast_object_list(box, src=RANK - RANK % PER, group=_card)
     return box[0]
@@ -130,9 +178,9 @@ def average(net):
         if p.grad is None:
             p.grad = torch.zeros_like(p)
     gs = [p.grad for p in ps]
-    flat = torch.cat([g.flatten() for g in gs])
+    flat = torch.cat([g.flatten() for g in gs]).bfloat16()  # 半精度传输，时间减半；舍入误差约千分之四，远小于梯度噪声。各卡收到的和相同，参数不会走散
     td.all_reduce(flat, group=_wire)
-    flat /= CARDS
+    flat = flat.float() / CARDS
     torch._foreach_copy_(gs, [v.view_as(g) for v, g in zip(flat.split([g.numel() for g in gs]), gs, strict=True)])
 
 
