@@ -39,7 +39,7 @@ def index(kind, ids):
 def pack(specs):
     """背包配装 [...,12,36] → 自己一方的输入 [...,12,15]：精灵、5 技能、六维、是否觉醒、套装、称号。"""
     return np.concatenate(
-        [index("pet", specs[..., :1]), index("skill", specs[..., 1:6]), specs[..., 6:12], specs[..., 20:21], specs[..., 21:23] + 1], -1
+        [index("pet", specs[..., :1]), index("skill", specs[..., 1:6]), specs[..., 6:12], specs[..., 20:21] & 1, specs[..., 21:23] + 1], -1
     ).astype(np.int32)
 
 

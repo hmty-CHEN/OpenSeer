@@ -72,6 +72,8 @@ _awake = set(se.implemented(awakened=True))
 def build(idx, sm):
     """主流配置。sm 是看到的魂印（没见过为 -1），用来分辨是不是觉醒形态"""
     pet = int(_table[idx][0])
+    if sm == 0:
+        return se.loadout(pet, adv=2)
     return se.loadout(pet, adv=int(pet in _awake and (sm < 0 or sm == _table[idx][14])))
 
 

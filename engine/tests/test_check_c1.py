@@ -109,9 +109,15 @@ def test_chongsheng_keeps_layers_on_switch():
 
 # ───── 斯布林蒂 4600（0.233）：cv31074633 ─────
 def test_sibulin_own_link_spent_last():
-
+    # 并列时扣在场这只自己的 1 级（2026-12-28 实战图标 79）
     b = mk(4600, [NOP], team=(0, 0), fsk=[hit(10)]); b.step(N, N); b.step(6, 0); a = b.get('fx_a', 0, 0, 5019)
     b.step(N, 0); assert b.get('fx_a', 0, 0, 5019) == a - 1
+
+
+def test_sibulin_link_spends_lowest():
+    # 术语表“未来链接”：取带链接精灵里被克制系数最低的那只（含挨打这只），扣的也是它的（图标 79）
+    b = mk(4600, [NOP], team=(0, 5000), fsk=[hit(10, type=1)]); b.step(N, N); b.step(6, 0); a = b.get('fx_a', 0, 0, 5019)
+    b.step(N, 0); assert b.get('fx_a', 0, 0, 5019) == a
 
 
 # ───── 幻影蝶 2724（0.222）：cv28561752 ─────

@@ -334,8 +334,8 @@ Timed* pet_mark(B& b, int side, int i, int eid) { Side& s = b.s[side]; for (int 
 int faith(B& b, int side, int i) { const Timed* t = pet_mark(b, side, i, X_FAITH); return t ? t->a[0] : 0; }
 void set_faith(B& b, int side, int i, int v, int who) { if (Timed* t = pet_mark(b, side, i, X_FAITH)) t->a[0] = (i16)v, t->a[1] = (i16)who; else mark_at(b, side, i, X_FAITH, TF_KEEP, {v, who}); }
 bool faith_foe(B& b, int me) { const Timed* t = pet_mark(b, me, b.s[me].act, X_FAITH); return t && t->a[1] == 1 + b.s[opp(me)].act; }
-void add_shield(B& b, int me, int n) { if (n > 0 && P(b, me).hp > 0) { b.aided |= (u8)(1 << me); b.s[me].shield = (i16)std::min(30000, b.s[me].shield + n); TR("    [%d] 护盾 +%d = %d", me, n, b.s[me].shield); } }
-void add_cover(B& b, int me, int n) { if (n > 0 && P(b, me).hp > 0) { b.aided |= (u8)(1 << me); b.s[me].cover = (i16)std::min(30000, b.s[me].cover + n); TR("    [%d] 护罩 +%d = %d", me, n, b.s[me].cover); } }
+void add_shield(B& b, int me, int n) { if (n > 0 && P(b, me).hp > 0) { b.aided |= (u8)(1 << me); if (!b.s[me].shield) b.s[me].v[SV_SH_SM] = b.s[me].v[SV_SH_TOTEM] = 1; b.s[me].shield = (i16)std::min(30000, b.s[me].shield + n); TR("    [%d] 护盾 +%d = %d", me, n, b.s[me].shield); } }
+void add_cover(B& b, int me, int n) { if (n > 0 && P(b, me).hp > 0) { b.aided |= (u8)(1 << me); if (!b.s[me].cover) b.s[me].v[SV_CV_SM] = b.s[me].v[SV_CV_TOTEM] = 1; b.s[me].cover = (i16)std::min(30000, b.s[me].cover + n); TR("    [%d] 护罩 +%d = %d", me, n, b.s[me].cover); } }
 void hp_zero(B& b, int me, int tgt) { if (P(b, tgt).hp > 0) lose_hp(b, tgt, P(b, tgt).hp, me, K_COST); }
 void clear_shield(B& b, int me, bool broken) { if (b.s[me].shield > 0) { b.s[me].sh_lost += b.s[me].shield; b.s[me].shield = 0; b.sh_broken = broken; TR("    [%d] 护盾消失", me); if (!shield_off(b, me)) fire1(b, H_SHIELD_LOST, me); } }
 void clear_cover(B& b, int me) { if (b.s[me].cover <= 0) return; b.s[me].cv_lost += b.s[me].cover; b.s[me].cover = 0; TR("    [%d] 护罩消失", me); fire1(b, H_COVER_LOST, me); }
@@ -943,7 +943,7 @@ static void stock(B& b, Side& s) {                                              
   s.pot[0] = r < 3 ? 150 : r < 8 ? 200 : r < 98 ? 250 : 300; if (r % 10 == 9) s.item[4] = 0; else if (r % 10 == 8) s.item[4] = (u8)(1 + rnd(b, 5));      // 一成的人没带，一成的人只剩几瓶
   s.pot[1] = q < 5 ? 5 : q < 15 ? 10 : 20; if (q % 20 == 19) s.item[5] = 0;
 }
-// 同样花一个回合，普通药剂的作用一点不少于这瓶巅峰药剂：不让选（用户 2026-12-28：巅峰药剂珍贵，普通药剂基本免费）。都是普通药剂不吃亏的情况，不影响最优打法
+// 同样花一个回合，普通药剂的作用一点不少于这瓶巅峰药剂：不让选。都是普通药剂不吃亏的情况，不影响最优打法
 static bool waste(const B& b, int me, int k) {
   const Side& s = b.s[me]; const Pet& p = s.P(); const int miss = std::max(0, p.hpmax - p.hp), hp = s.item[4] ? s.pot[0] : 0;
   if (k == 2) { for (int i = 0; i < 6; i++) if (p.stage[i] < 0) return false; if (s.item[5] && s.pot[1] >= 5) return true; for (int i = 0; i < 5; i++) if (p.sk[i] && p.pp[i] < p.ppmax[i]) return false; return hp > 0 || s.item[5]; }
@@ -955,7 +955,7 @@ int pet_index(i32 id) { for (int i = 0; i < N_PET; i++) if (PD[i].id == id) retu
 static const struct SkIx { std::pair<i32, i32> v[data::NSKILL]; SkIx() { for (int i = 0; i < N_SKILL; i++) v[i] = {SK[i].id, i}; std::sort(v + 1, v + N_SKILL); } } SKIX;      // 技能有两千多个，开局时要查 60 次：排好序二分
 int skill_index(i32 id) { const auto* e = SKIX.v + N_SKILL; const auto* p = std::lower_bound(SKIX.v + 1, e, std::pair<i32, i32>{id, 0}); return p != e && p->first == id ? p->second : 0; }
 void set_pet(Pet& p, const Spec& s) {                                                // stat[0]<=0 用默认面板；sk 全 0 用默认配招
-  p = Pet{}; int ix = pet_index(s.pet); const PetDef& d = PD[ix]; p.def = (i16)ix; p.id = s.pet; p.type = p.type0 = d.type; const bool av = s.adv && d.sm_adv && SM[d.sm_adv].fn; p.sm = av ? d.sm_adv : d.sm; p.tag = av; const i16* ps = av && d.stat_adv[0] ? d.stat_adv : d.stat; const i16* pk = av && d.sk_adv[0] ? d.sk_adv : d.sk;
+  p = Pet{}; int ix = pet_index(s.pet); const PetDef& d = PD[ix]; p.def = (i16)ix; p.id = s.pet; p.type = p.type0 = d.type; const bool av = (s.adv & 1) && d.sm_adv && SM[d.sm_adv].fn; p.sm = s.adv & 2 ? 0 : av ? d.sm_adv : d.sm; p.tag = av; const i16* ps = av && d.stat_adv[0] ? d.stat_adv : d.stat; const i16* pk = av && d.sk_adv[0] ? d.sk_adv : d.sk;
   bool ds = s.stat[0] > 0, dk = false; for (int k : s.sk) dk |= k != 0;
   p.hpmax0 = p.hpmax = p.hp = (i16)(ds ? s.stat[0] : ps[0]); for (int i = 0; i < 5; i++) p.st[i] = (i16)(ds ? s.stat[i + 1] : ps[i + 1]);
   for (int i = 0; i < 5; i++) { p.sk[i] = dk ? (i16)skill_index(s.sk[i]) : pk[i]; p.pp[i] = p.ppmax[i] = p.sk[i] ? SK[p.sk[i]].pp : 0; }

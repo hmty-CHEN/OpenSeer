@@ -26,7 +26,7 @@ def move_name(k):
 
 def learnable(pet, adv=0):
     """(前四位可选, 第五位可选)，都是技能 id。adv=1 为觉醒形态，多出进阶技能。"""
-    p = PETS[pet]; return p['learn'] + (p['learn_adv'] if adv else []), p['fifths'] + (p['fifths_adv'] if adv else [])
+    p = PETS[pet]; return p['learn'] + (p['learn_adv'] if adv & 1 else []), p['fifths'] + (p['fifths_adv'] if adv & 1 else [])
 
 
 def check_moves(pet, skills, adv=0):
@@ -58,7 +58,7 @@ def to_move(pet, x, adv=0):
 def _cat(k): from .data import skill_table; return int(skill_table()[SKILL_INDEX[k]][1])            # 0 物理 1 特殊 2 属性
 
 
-def default_moves(pet, adv=0): p = PETS[pet]; return list(p['skills_adv'] if adv and p['skills_adv'] else p['skills'])
+def default_moves(pet, adv=0): p = PETS[pet]; return list(p['skills_adv'] if (adv & 1) and p['skills_adv'] else p['skills'])
 
 
 def random_stone(pet, rng, phys=None):
@@ -82,7 +82,7 @@ def random_moves(pet, rng, adv=0, base=None, swap=.35, fifth=.5, stones=.1, wild
             x = [four[i] for i in rng.permutation(len(four))[:4]]
             if not had or any(_cat(k) < 2 for k in x): ks[:4] = x + ks[len(x):4]; break
     else:
-        pool = [k for k in p['alts'] + (p['alts_adv'] if adv else [])]
+        pool = [k for k in p['alts'] + (p['alts_adv'] if adv & 1 else [])]
         for i in rng.permutation(4):
             if rng.random() >= swap: break
             o = [k for k in pool if k not in ks]; same = [k for k in o if ks[i] and (_cat(k) == 2) == (_cat(ks[i]) == 2)]; o = same if same and rng.random() < .75 else o; o = [k for k in o if keep(i, k)]

@@ -81,7 +81,7 @@ void light(B& b, int me, int slot) {
 }  // namespace
 
 // ═════════════════ 1. 怒雷神裁·雷伊 ═════════════════
-SOULMARK(1966, hooks({H_ROUND_START, H_PRIO, H_SPEED, H_PRE, H_POWER, H_ONHIT, H_AFTER, H_USE_END, H_MASK, H_ST_TRY, H_DROP_TRY, H_TURN_END}), sm_1966, 0, hooks({H_AFTER})) {
+SOULMARK(1966, hooks({H_ROUND_START, H_PRIO, H_SPEED, H_PRE, H_VALID, H_POWER, H_ONHIT, H_AFTER, H_USE_END, H_MASK, H_ST_TRY, H_DROP_TRY, H_TURN_END}), sm_1966, 0, hooks({H_AFTER})) {
   const int o = opp(me); const bool awake = p.v[5] > 0;
   switch (h) {
     case H_ROUND_START: if (has_st(b, me, S_PARA)) { cure(b, me, bit(S_PARA)); p.w[0] = b.turn; } break;
@@ -93,6 +93,7 @@ SOULMARK(1966, hooks({H_ROUND_START, H_PRIO, H_SPEED, H_PRE, H_POWER, H_ONHIT, H
       if (awake) b.cx.must_hit = 1;
       break;
     case H_POWER: if (awake && my_atk(b, me)) b.cx.must_crit = 1; break;
+    case H_VALID: if (awake && b.cx.atk == me) b.force_hit(); break;                    // 觉醒“命中效果强制生效”＝强制执行，同 2146
     case H_ONHIT: if (awake && b.cx.atk == me) b.cx.fx_off = 0; break;
     case H_AFTER: if (awake && my_atk(b, me) && b.cx.dealt > 0) heal(b, me, b.cx.dealt, true); break;   // 0 血也触发（opus1253455135549423620）
     case H_USE_END: if (b.cx.atk == me && p.w[1]) { p.w[1] = 0; pp_add_all(b, me, 1); } break;   // 扣完本次 PP 后再恢复
@@ -155,7 +156,7 @@ SOULMARK(2141, hooks({H_ROUND_START, H_PRE, H_UP, H_DOWN, H_PINK_IN, H_DEFEATED,
   }
 }
 FX_USE(2568) { if (reverse_down(b, me)) seal_attr(b, opp(me), a[0]); }
-FX_USE(1023) { react_fx(b, me, 1023, a[0], {a[1], a[2], 0}); }
+FX_USE(1023) { add_fx(b, me, 1023, a[0], -1, TF_ROUND, {a[1], a[2], 0}); }             // 后出手不延长（图标）
 FX_ON(1023, H_HIT, H_AFTER, H_POST) {                                                  // 闪避 100% 时受击即回血，回合结束前结算
   if (h == H_HIT) { if (foe_atk(b, me) && chance(b, t.a[0])) b.cx.dodge = 1; }
   else if (h == H_AFTER) { if (foe_atk(b, me) && (t.a[0] >= 100 || !b.cx.hit)) t.a[2] = 1; }
@@ -572,7 +573,7 @@ FX_ON(X_PRIOOFF, H_SPEED) { prio_off(b, opp(me)); }
 FX_ON(X_TOTEM, H_POWER, H_ROUND_START, H_BATTLE_END, H_ST_TRY, H_LEAVE) {
   switch (h) {
     case H_POWER: if (foe_atk(b, me) && b.cx.eff > 2.f) b.cx.eff = 2.f; break;
-    case H_ROUND_START: shield_same(b, me, t.a[0] & 4 ? 300 : 0, t.a[0] & 2 ? 300 : 0); break;
+    case H_ROUND_START: shield_same(b, me, t.a[0] & 4 ? 300 : 0, t.a[0] & 2 ? 300 : 0, true); break;
     case H_BATTLE_END: if (t.a[0] & 1) heal(b, me, 300); break;
     case H_ST_TRY: if (t.a[0] & 1) for (int i = 0; i < (int)sizeof CTRL_LIST; i++) if (CTRL_LIST[i] == b.st.id && (t.a[2] >> i & 1)) b.st.immune = 1; break;
     case H_LEAVE: if (b.s[me].act == t.a[4]) t.turns = 2; break;                     // 塔克林下场后独立存在 2 回合
@@ -688,14 +689,16 @@ FX_WHILE(732, H_AFTER) { if (my_atk(b, me) && fx_ok(b) && !b.cx.crit) for (int i
 
 // ═════════════════ 15. 命运之轮·莫伊莱 p.w[0]=对手主动切换后全部触发的回合 ═════════════════
 namespace {
+// 轮子效果出自魂印，不算可消除的回合类效果（：御·幻羽神涤的消除没成功，图标 841 没出现，对手这一下照样打到人、神羽照样用掉）
+constexpr int WHEEL = TF_ROUND | TF_LOCK;
 void wheel_heng(B& b, int me, int k) {
   const int o = opp(me);
   if (k == 0) { boost_all(b, me, 1); add_shield(b, me, 200 - b.s[me].shield); add_cover(b, me, 200 - b.s[me].cover); }
-  else { pp_zero_rand(b, me, o, 1); add_fx(b, me, E_NO_SELF_HEAL, 1, -1, TF_ROUND, {}, 1499); }
+  else { pp_zero_rand(b, me, o, 1); add_fx(b, me, E_NO_SELF_HEAL, 1, -1, WHEEL, {}, 1499); }
 }
 void wheel_jie(B& b, int me, int k) {
-  if (k == 0) { drop_all(b, me, opp(me), 1); next_fx(b, me, X_PINKUP, 1); }
-  else { heal_frac(b, me, 1, 3); next_fx(b, me, BK_PRIO, 1, {1}, 1499); }
+  if (k == 0) { drop_all(b, me, opp(me), 1); add_fx(b, me, X_PINKUP, 1, -1, WHEEL | TF_DELAY); }
+  else { heal_frac(b, me, 1, 3); add_fx(b, me, BK_PRIO, 1, -1, WHEEL | TF_DELAY, {1}, 1499); }
 }
 }  // namespace
 FX_ON(X_PINKUP, H_PINK_OUT) { b.pk.amt += b.pk.amt * 3 / 10; }
@@ -930,7 +933,8 @@ SOULMARK(1410, hooks({H_ROUND_START, H_DOWN, H_AFTER}), sm_1410) {
 FX_USE(2542) { reshield(b, me, X_2542, a[0]); if (has_shield(b, me)) add_fx(b, me, X_2542, -1, -1, 0, {a[1], a[2]}); }
 FX_ON(X_2542, H_ST_IN, H_SHIELD_LOST) {
   if (h == H_SHIELD_LOST) { del_fx(b, me, t); return; }
-  if (b.st.tgt != me || !has_shield(b, me) || b.st.id == t.a[1]) return;
+  if (b.st.tgt != me || !has_shield(b, me)) return;   // 进来的就是同一种异常也改成本效果的回合数（实战 ：登场的 1 回合砥砺变 3 回合）
+  if (b.st.id == t.a[1] && b.st.turns == t.a[0]) return;   // 本效果刚换成的异常不再换一次，否则无限递归
   const int n = t.a[0], st = t.a[1]; cure(b, me, bit(b.st.id)); b.st_conv = 1; put_st(b, me, st, n);
 }
 FX_USE(2543) { add_fx(b, me, X_2543, -1, -1, 0); }

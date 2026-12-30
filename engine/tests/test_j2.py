@@ -371,9 +371,9 @@ def test_2129_555():
 
 # ───── 4693 蘑菇怪 ─────
 def test_1895():
-    b = vs(4693, [phy()], my_skills=[attr(0)]); b.step(0, 0)
-    assert b.hp(0) == b.get('hpmax', 0)                                           # 首次登场：挡一次
-    b.step(0, 0); assert b.hp(0) < b.get('hpmax', 0)
+    b = vs(4693, [phy()], my_skills=[attr(0)]); h = b.hp(0); b.step(0, 0)
+    assert b.hp(0) == h                                                           # 首次登场：挡一次（上限增加不带体力：实战 ）
+    b.step(0, 0); assert b.hp(0) < h
     b = vs(4693, [phy(type=3)], my_skills=[attr(0)]); b.step(0, 0)
     assert b.hp(0) < b.get('hpmax', 0)                                            # 火系攻击：失效
     b = vs(4693, [attr()], my_skills=[attr(0)]); b.set_status(0, '烧伤', 5); b.step(0, 0)
@@ -628,7 +628,7 @@ def test_4620_skills():
     s = attr(0, eff=[(2118, 2, 4)])
     b = vs(0, [null()], my_skills=[s]); b.set_hp(0, 100); b.step(0, 0); assert b.hp(0) == 350
     s = attr(0, eff=[(2119, 2, 100)])
-    b = vs(0, [null()], my_skills=[s]); b.set_status(0, '中毒', 3); b.step(0, 0); assert not b.statuses(0) and b.fx(0, 693)
+    b = vs(0, [null()], my_skills=[s]); b.set_status(0, '中毒', 3); b.step(0, 0); assert not b.statuses(0) and b.fx(0, 693) and not b.get('buff', 0, -1, 693)
     b = vs(0, [null()], my_skills=[s]); b.step(0, 0); assert not b.fx(0, 693)
     weak = custom_skill(0, '属性', 0, effects=[(2030,)], type=1)
     strong = next(i for i in PETS if i and PETS[i]['type'] == '火')
@@ -802,3 +802,8 @@ def test_next_attacks_boost_is_additive():
         b = vs(0, my_skills=[first, phy(1, 40, eff=[(2352, 100)])]); b.set_stages(1, [-6] * 6); b.step(0, N); b.set_stages(1, [0] * 6)
         h = b.hp(1); b.step(1, N); assert 0 < b.hp(1) < h; return h - b.hp(1)
     r = dmg(attr(0, eff=[(2161, 3, -1, -1, -1, 0, -1, 0, 1, 100)])) / dmg(attr(0)); print(r); assert abs(r - 1.5) < .03, r
+
+
+def test_1895_hpmax_only():                                                  # 实战 ：“增加100点体力上限”不加当前体力
+    b = vs(4693, [attr()], my_skills=[attr(0)]); h = b.hp(0); b.step(0, 0)
+    assert b.get('hpmax', 0) == 1100 and b.hp(0) == h

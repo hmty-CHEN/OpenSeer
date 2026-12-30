@@ -239,7 +239,7 @@ FX_USE(1162) { turns_fx(b, me, 1162, a[0], {a[1], a[2], a[4], a[5]}); }
 FX_ON(1162, H_DMG_PRE) { if (mine(b, me) && b.cx.hit && inflict(b, me, opp(me), t.a[1], t.a[0]) != INF_OK) count_fx(b, me, X_CUT_PTS, t.a[2], {t.a[3]}); }
 FX_USE(1085) { react_fx(b, me, 1085, a[0], {a[1], a[2]}); }
 FX_ON(1085, H_AFTER) { if (foe_atk(b, me) && b.cx.hit && b.cx.dealt < t.a[0]) fix_dmg(b, me, opp(me), t.a[1]); }
-FX_USE(571) { add_fx(b, me, 571, a[0] + 1, -1, TF_ROUND, {a[1]}); }    // 当回合+下 2 回合，最后一回合自身出手时结算（总表 插入项571）；再次使用重新计时，旧的不结算（实战 、）
+FX_USE(571) { add_fx(b, me, 571, a[0] + 1, -1, TF_ROUND, {a[1]}); }    // 当回合加下 2 回合，最后一回合自身出手时结算。再次使用重新计时。
 FX_ON(571, H_DMG_PRE) { if (mine(b, me) && t.turns == 1) { const int v = t.a[0]; del_fx(b, me, t); fix_dmg(b, me, opp(me), v); } }
 FX_USE(1010) { if (clear_up(b, me, opp(me))) next_fx(b, me, 1010, a[0], {a[1]}); }
 FX_ON(1010, H_UP) { if (my_atk(b, me)) b.cx.up += t.a[0]; }
@@ -258,8 +258,9 @@ SOULMARK(1620, hooks({H_ROUND_START, H_AFTER, H_ACT_END}), sm_1620, 0, hooks({H_
   if (h == H_ACT_END) { if (b.acting == me) corpse_exec(b, me); return; }
   if (h == H_ROUND_START) { p.w[0] = any_st(b, o); return; }
   if (mine(b, me)) { if (p.w[0] && my_atk(b, me) && b.cx.hit) drain_pct(b, me, 1, 3, true); return; }   // 0 血也触发（opus1223689822495834144）
-  if (!foe_atk(b, me) || p.hp <= 0) return;
+  if (!foe_atk(b, me)) return;
   const int d = b.cx.hit ? b.cx.dealt : 0;
+  if (p.hp <= 0 && d <= 300) return;                                                   // 被这一击打死，超过 300 的消除与反弹照样发生
   if (d > 300) { dispel(b, me, o); pct_dmg(b, me, o, d); inflict(b, me, o, S_TIRED); }
   else if (d < 300) add_fx(b, me, X_BUF1620, 1, -1, TF_DELAY);
 }
@@ -697,7 +698,7 @@ SOULMARK(1030, hooks({H_VALID, H_UP, H_AFTER}), sm_1030, 0, hooks({H_AFTER})) {
   }
 }
 FX_USE(514) { const Pet& q = P(b, opp(me)); pct_dmg(b, me, opp(me), (q.hpmax - q.hp) * a[0] / 100); }
-FX_USE(1226) { react_fx(b, me, 1226, a[0], {a[1], a[2]}); }
+FX_USE(1226) { add_fx(b, me, 1226, a[0], -1, TF_ROUND, {a[1], a[2]}); }                 // 后出手不延长（、图标 3→2）
 FX_ON(1226, H_FLAT, H_NEW_END) {
   if (h == H_FLAT) { if (foe_atk(b, me)) b.cx.dmg = std::max(0, b.cx.dmg - t.a[0]); }
   else if (b.s[me].atk_taken == 0) drain_fix(b, me, t.a[1]);
@@ -750,9 +751,12 @@ FX_WHILE(1323, H_AFTER) {
 // ═════════════════ 瀚宇星皇（622） ═════════════════
 // 帝皇之戎（2149）副位没有空缺时：赐、佑只能给它自己，赐翻倍，佑的回合数不减（魂印原文；cv53160604：始终如此，不看它在不在场）
 static bool rong_whole(const Pet& p) { return p.sm == 2149 && alive(p) && !p.v[1]; }
-static bool rong_only(const B& b, int me) { const Side& s = b.s[me]; for (int i = 0; i < s.n; i++) if (rong_whole(s.pet[i])) return true; return false; }
-FX_ON(4532, H_ACT_END) {                                                              // 星皇之赐：薇尔诗在时只有星皇自己能用（cv50104526）
-  (void)t; const Pet& p = P(b, me); if (b.acting != me || p.hp <= 0) return;
+// “战斗中的”连对方的帝皇之戎也算：对面有副位完整的戎时，这边的赐、佑谁也给不了（ 全局不回 1/8：5 次换人、2 次攻击回合；）
+static bool rong_only(const B& b, int) { for (const Side& s : b.s) for (int i = 0; i < s.n; i++) if (rong_whole(s.pet[i])) return true; return false; }
+FX_ON(4532, H_ACT_END, H_TURN_END) {                                                  // 星皇之赐：薇尔诗在时只有星皇自己能用（cv50104526）
+  // a0=1 是额外精灵那只星皇：它和出战背包里的星皇一样每回合末指定一次在场精灵（击败加入后，对面帝皇铠甲给我方挂的水之掩藏此后四十步每回合都刷回 5）
+  if (h == H_TURN_END) { if (t.a[0]) bench_point(b, me); return; }
+  const Pet& p = P(b, me); if (b.acting != me || p.hp <= 0) return;
   const bool rong = rong_whole(p); if (!rong && rong_only(b, me)) return;
   if (p.sm == 622 || !bench_ally(b, me)) heal_frac(b, me, 1, rong ? 4 : 8);
 }

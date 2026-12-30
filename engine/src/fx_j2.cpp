@@ -1,4 +1,4 @@
-
+// 1.2.0 第 2 组。自定义编号 5700～5799；歧义与取舍见 docs/近似/j2.md
 #include "fx_g.h"
 namespace seer {
 namespace {
@@ -400,7 +400,7 @@ SOULMARK(1895, hooks({H_APPEAR, H_ROUND_START, H_DOWN}), sm_1895) {
       p.w[0] = (i16)std::min(3, n_status(b, o));
       const int n = std::min(3, n_status(b, me));
       const bool ok = n && rand_st(b, me, n, 100, bit(S_POISON) | bit(S_PARASITE) | bit(S_INFECT));
-      if (!ok && p.v[1] < 10 && p.hp > 0) { p.v[1]++; add_hpmax(b, me, 100); hp_add(b, me, 100); }
+      if (!ok && p.v[1] < 10 && p.hp > 0) { p.v[1]++; add_hpmax(b, me, 100); }   // 只加上限不加体力（实战 ：917-127=790，上限 1017）
       break;
     }
     case H_DOWN: if (p.w[0] && foe_atk(b, me)) b.cx.down += 33 * p.w[0]; break;
@@ -733,7 +733,7 @@ FX_USE(2118) {
   Pet& p = P(b, me);
   if (p.sm == 1826 && p.w[0]) { p.w[0] = 0; react_fx(b, me, 478, a[0]); } else drain_pct(b, me, 1, a[1]);
 }
-FX_USE(2119) { if (cure(b, me) > 0) { if (P(b, me).sm == 1826) P(b, me).w[0] = 1; next_fx(b, me, 693, a[0], {a[1]}); } }
+FX_USE(2119) { if (cure(b, me) > 0) { if (P(b, me).sm == 1826) P(b, me).w[0] = 1; next_fx(b, me, 693, a[0], {a[1]}, 2119); } }
 FX_WHILE(2030, H_PRIO) { const SkillDef* k = chosen(b, me); if (k && type_mul(k->type, P(b, opp(me)).type) < 1.f) b.prio[me]++; }
 FX_USE(1559) { turns_fx(b, me, 1559, a[0], {a[1]}); }
 FX_ON(1559, H_PRE) { if (b.cx.atk == me && chance(b, t.a[0])) b.cx.no_pp = 1; }

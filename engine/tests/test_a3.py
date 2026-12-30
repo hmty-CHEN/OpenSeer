@@ -307,7 +307,7 @@ def test_1579_forgive():
 # ═════════ 原始黑洞·尤纳斯 ═════════
 def test_1919_immune_and_grow():
     b = mk(4717, [nop(1)], fsk=[hit(100)], team=[0, 0, 0]); b.step(0, 0)
-    assert b.get('hpmax', 0) == 1010 and b.hp(0) == 1010
+    assert b.get('hpmax', 0) == 1010 and b.hp(0) == 1000                        # 上限增加不带体力（实战 ：1016-510=506）
 
 
 def test_1919_lose_by_half():
@@ -316,8 +316,8 @@ def test_1919_lose_by_half():
 
 
 def test_1919_lose_after_hit():
-    b = mk(4717, [nop(1)], fsk=[hit(100, [(699,)])], team=[0, 0, 0]); b.step(0, 0)   # 无视攻击免疫打到
-    assert lost(b, 0) == base(100)
+    b = mk(4717, [nop(1)], fsk=[hit(100, [(699,)])], team=[0, 0, 0]); h = b.hp(0); b.step(0, 0)   # 无视攻击免疫打到
+    assert h - b.hp(0) == base(100)                                  # 上限增加不带体力，按受击前体力算
     b.step(0, 0)
     assert b.get('hpmax', 0) == 1010 - 101
 
@@ -341,7 +341,7 @@ def test_2253_hp_diff_damage():
 
 def test_2254_cost_and_bonus():
     b = mk(0, [S(0, [(2254, 10, 10, 1)]), hit(100)], fsk=[nop()]); b.step(0, 0)
-    assert b.hp(0) == 900 and b.get('hpmax', 0) == 900
+    assert b.hp(0) == 900 and b.get('hpmax', 0) == 900                                       # 减上限；当前体力只被新上限压住（ 第 4 局第 36 步）
     b.step(1, 0)
     assert lost(b, 1) == base(100) * 110 // 100
 
@@ -371,6 +371,14 @@ def test_594():
 def test_440_pp():
     b = run([S(0, [(440, 3, 20)])], [nop()])
     assert b.pp(1)[0] == max(0, b.get('ppmax', 1, -1, 0) - 20)
+
+
+def test_440_pp_late_use_no_extra_round():                               # 实战 ：后出手挂上后只管接下来两个回合
+    for rounds, hit20 in ((2, True), (3, False)):
+        b = mk(0, [S(0, [(440, 3, 20)]), nop()], fsk=[nop()], fstats=(1000, 300, 200, 300, 200, 400))
+        b.step(0, 0)
+        for _ in range(rounds - 1): b.step(1, 11)
+        a = b.pp(1)[0]; b.step(1, 0); assert (a - b.pp(1)[0] > 1) == hit20, (rounds, a, b.pp(1))
 
 
 def test_125_cap():
@@ -602,7 +610,7 @@ def test_1862_level_1083_456():
     assert b.hp(1) == 0                                   # 六层：秒杀条件取消
 
 
-def test_1862_zero_pp_type_condition():
+def test_1862_zero_pp_type_condition():                    # 无相谛：0 PP 强制执行时“系别相同”的条件也不看（ 244 对 244、 541 对 540）
     b = wuwei_battle(sk=[nop(1), nop(2), nop(3), nop(4), custom_skill(5, '特殊', 0, [(179, 170)])], stats=(600, 300, 200, 300, 200, 200)); b.step(4, 0); a = lost(b, 1)
     b.set('pp', 0, 0, -1, 4); b.step(4, 0); assert a <= 2 and lost(b, 1) - a > 20
 
@@ -1105,3 +1113,26 @@ def test_2080_bloom_fix_boost():
     b = mk(4364, [S(0, [(29, 100)])], fsk=[nop()], team=[0]); b.set('v', 1, 0, -1, 1)
     b.set('w', 1, 0, -1, 2); b.step(0, 0)
     assert lost(b, 1) == 120 + 2                          # 固伤 +20%，外加双方各一次使用技能后的 1 点
+
+
+def test_late_use_no_extra_round_by_icon():                               # 实战图标：这几个效果后出手也不 +1（同招的 1300、1475 照样 +1）
+    fast = (1000, 300, 200, 300, 200, 400)
+    for eff, args in ((1299, ()), (1226, (3, 300, 300)), (1023, (3, 70, 3)), (2576, (4, 70)), (1200, (4, 100, 0))):
+        b = mk(0, [S(0, [(eff, *args)]), nop()], fsk=[nop()], fstats=fast)
+        b.step(0, 0); n = args[0] if args else 3
+        assert b.fx_turns(0, eff) == n - 1, (eff, b.fx_turns(0, eff))
+    b = mk(0, [S(0, [(1300, 3, 50, 280, 2)]), nop()], fsk=[nop()], fstats=fast); b.step(0, 0); assert b.fx_turns(0, 1300) == 3
+
+
+def test_2097_lose_adds_crisis():                                        # 术语 525：落败时己方危机感+1（危机感存在琉梦建立的 4728 a[1] 里）
+    b = mk(4911, [nop(1), nop(2), nop(3), nop(4), nop(5)], fsk=[hit(100, k=1), nop(), nop(), nop(), nop()], team=[4761])
+    b.step(0, 0)
+    before = b.get('fx_a', 0, 1, 4728)
+    b.step(6, 11)
+    assert b.get('fx_a', 0, 1, 4728) == before + 1, (before, b.get('fx_a', 0, 1, 4728))
+
+
+def test_2149_blocks_foe_gift():                                         # 对面副位完整的帝皇之戎：这边的星皇之赐也指定不了己方精灵
+    def gain(foe_team):
+        b = mk(0, [nop()], fsk=[nop()], team=[3291], fteam=foe_team); b.set_hp(0, 500); b.step(0, 0); return b.hp(0) - 500
+    assert gain([0]) == 125 and gain([4950]) == 0, (gain([0]), gain([4950]))

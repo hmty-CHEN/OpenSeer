@@ -187,13 +187,13 @@ def test_663_738():
 
 
 def test_663_before_dispel():
-
+    # 对手的攻击技能一出手就触发，早于它自己的“消除回合类效果”（2026-12-28 实战 6 次）
     b = duel(my=[cs(0, (663, 4, 100, 7))], their=[atk(2, 40), atk(3, 40, (976, 1))]); b.step(0, N); b.step(N, 1)
     assert b.log.index('进入疲惫') < b.log.index('回合类效果被消除') and not b.fx(0, 663)
 
 
 def test_976_seal_survives_target_switch():
-
+    # “使对手下 1 次使用的属性技能失效”画在施加方身上：对手换人后仍有效，施加方换下就没了
     def go(mine):
         b = Battle([spec(0, skills=[cs(0, (976, 1))]), spec(0)], [spec(0, skills=[cs(3, (47, 9))]), spec(0, skills=[cs(3, (47, 9))])])
         b.step(N, 0); b.step(0, N); assert b.fx(1, 4011)
@@ -203,7 +203,7 @@ def test_976_seal_survives_target_switch():
 
 def test_2580_2586():
     s = cs(0, (2580, 3)); b = Battle([spec(4950, skills=[s])], [spec(0), spec(0)]); b.step(N, N); assert 6 in b.legal(1)
-    b.set_status(0, '中毒', 3); b.step(0, N); assert b.status(0, '中毒') == 0 and 6 not in b.legal(1) and b.fx_turns(0, 4002) == 3
+    b.set_status(0, '中毒', 3); b.step(0, N); assert b.status(0, '中毒') == 0 and 6 not in b.legal(1) and b.fx_turns(0, 4002) == 3      # 先手也顺延：当回合已经选完动作（图标 829，实战 9 次）
     b = rong(False, my=[s]); b.step(6, N); b.set_stages(1, [2, 0, 0, 0, 0, 0]); b.step(0, N); assert b.stages(1)[0] == 0
     b = duel(my=[cs(0, (2586, 2, 100)), atk(1, 90)], their=[cs(3, (3,))]); b.op('turns_fx', 1, 4003, 0)
     b.set_status(1, '山神守护', 5); b.step(0, N); b.step(1, N); assert dmg_of(b) == formula(b, 90)
@@ -236,6 +236,12 @@ def test_2584_extra_pet_on_kill():                                      # 额外
         b.step(0, N)
     b = Battle([spec(4950, skills=[atk(0, 90, (2584,)), cs(1)]), spec(3291)], [spec(0), spec(0, skills=[cs(3)])]); b.set_hp(1, 5); b.step(0, N)
     assert b.fx(0, 4532)                                                 # 本来就有星皇：不再加
+
+
+def test_2584_extra_points_at_turn_end():                                  # 额外星皇每回合末指定在场精灵：对面帝皇铠甲挂的水之掩藏刷回 5（起四十步）
+    b = Battle([spec(0, skills=[atk(0, 90, (2584,)), cs(1)])], [spec(0), spec(0, skills=[cs(3)]), spec(4930)]); b.set_hp(1, 5); b.step(0, N)
+    b.step(N, 6); b.step(1, 0); b.step(1, 0)
+    assert b.fx_turns(0, 4122) == 5
 
 
 def test_622_with_rong():                                               # 赐、佑只能给帝皇之戎：翻倍、佑的回合数不减；戎下场佑消失
@@ -331,6 +337,7 @@ def test_2574_blocks_bench_effects():
 def test_2591_not_kill():
     b = duel(my=[atk(0, 40, (2591, 1, 100)), atk(1, 40)], their=[cs(3)]); b.set('pp', 2, 0, -1, 1); b.step(0, N)
     assert b.pp(0)[1] == 3
+    assert b.fx(0, 693) and b.get('buff', 0, -1, 693) == 0   # 界面图标是 904“伤害提升”，读 169“额外提升”时不算它
     h = hp(b, 1); b.step(1, N); assert h - hp(b, 1) == formula(b, 40) * 2
     h = hp(b, 1); b.step(1, N); assert h - hp(b, 1) == formula(b, 40)
 
@@ -345,6 +352,11 @@ def test_2146_bench_star_on_low_prob_status():
     b.op('inflict', 0, ST['害怕'], 2); assert not b.fx(0, A_STAR)                 # 100% 不低于体力百分比
     b = Battle([spec(0, skills=[atk(1, 40)]), spec(4946)], [spec(0, skills=[atk(2, 40, (1047, 50, 6, 8))])])
     b.step(N, 0); assert b.fx(0, A_STAR)
+
+
+def test_2146_no_star_from_own_holy_mark():                                # 圣诰的 70% 疲惫由带着它的一方执行，不算对手执行
+    b = Battle([spec(0), spec(4946)], [spec(0, skills=[atk(2, 40)])]); b.op('count_fx', 0, A_HOLY, 1); b.step(N, 0)
+    assert '疲惫' in b.log and not b.fx(0, A_STAR), b.log
 
 
 def test_2146_star_turn_end():
@@ -386,6 +398,21 @@ def test_2146_awake():
     b.set_hp(0, 100); b.step(0, 0); assert hp(b) > 100 and '致命' in b.log
     for _ in range(3): b.step(N, N)
     assert b.get('v', 0, -1, 2) == 0 and b.get('v', 0, -1, 0) == 0
+
+
+def helm(pet, my, slot, awake):                             # 雷伊打尤纳斯（后排 3 只，盔在；体力调高免得一击打倒）。slot：觉醒剩余回合记在 v 的第几格
+    b = duel(pet, 4717, my=my, their=[cs(3)], obench=3)
+    for k in range(4): b.set('hpmax', 5000, 1, k); b.set('hp', 5000, 1, k)
+    b.set('v', awake, 0, -1, slot); b.step(0, N); return b
+
+
+def test_2146_1966_awake_forces_through_helm():             # 觉醒“命中效果强制生效”＝强制执行（实战 ：觉醒中的裂阳圣耀打穿尤纳斯的免疫攻击，盔随之失效）
+    for pet, slot in ((4946, 2), (4765, 5)):
+        for awake in (0, 3):
+            b = helm(pet, [38536], slot, awake)             # 变威力的招：重新打出伤害
+            assert ('受到攻击伤害' in b.log) == (awake > 0) and b.get('v', 1, -1, 0) == (awake > 0), b.log
+        b = helm(pet, [atk(0, 90, (781, 2))], slot, 3)      # 不变威力的招：效果照常，伤害仍归 0，盔还在
+        assert '技能无效' not in b.log and '受到攻击伤害' not in b.log and b.get('v', 1, -1, 0) == 0, b.log
 
 
 # ═════════ 帝皇铠甲 ═════════
@@ -468,7 +495,7 @@ def test_2125_appear_fail_heal():
         b.step(6, N); b.step(N, N); assert hp(b) == 100 + 100 * n, (had, hp(b))
 
 
-def test_2125_appear_status_per_new_kind():
+def test_2125_appear_status_per_new_kind():                                              # 2026-12-28 全部录像 14 次登场：附加的异常种数＝新增印记种数，互不重复，和消没消掉无关
     L = '麻痹 感染 冰封 焚烬 石化'.split()
     def go(had, imm=False, left=5):
         b = Battle([spec(0, skills=[cs(3)]), spec(4930, skills=[cs(0)])], [spec(0, skills=[atk(1, 40), cs(2)])])
@@ -481,7 +508,7 @@ def test_2125_appear_status_per_new_kind():
     assert not any(go(1, left=1).status(1, x) for x in L)                                     # 只剩 1 回合的印记不算
 
 
-def test_2527_side_wide():
+def test_2527_side_wide():                                                                    # “己方 n 回合内免疫固定、百分比”：换人接着算，消回合清不掉
     b = Battle([spec(0, skills=[cs(0, (2527, 5, 2)), cs(3)]), spec(0, skills=[cs(3)])], [spec(0, skills=[cs(1, (879,)), cs(2)])])
     b.op('turns_fx', 0, A_JIN, 9); b.op('turns_fx', 1, A_MU, 9); b.step(0, N); b.op('turns_fx', 0, 191, 3); b.step(1, 0); assert not b.fx(0, 191); h = hp(b); b.op('fix', 0, 100); assert hp(b) == h
     b.step(6, N); h = hp(b); b.op('fix', 0, 100); assert hp(b) == h
@@ -953,3 +980,9 @@ def test_1359_1283_1365():
 def test_2149_sub_hp_capped_by_shared_max():                  # 两形态共用体力上限：上限下降后换位，体力不得超过上限
     b = Battle([spec(4950, skills=[cs(0, (2581, 2, 2))])], [spec(0, skills=[cs(3)])]); b.set('hpmax', 365, 0); b.set_hp(0, 100)
     b.step(0, 0); assert hp(b) == 365 and b.get('v', 0, -1, 4) == 100
+
+
+def test_2149_yue_sub_control_ticks_same_turn():                            # 实战 ：回合结束时挂上的异常当回合就扣 1
+    b = rong(False, my=[cs(0, (29, 350))]); b.step(6, N); b.step(0, N)
+    got = [n for n in '麻痹 害怕 疲惫 睡眠 石化 冰封 焚烬 诅咒 感染'.split() if b.status(1, n)]
+    assert got and b.status(1, got[0]) < 3, b.log

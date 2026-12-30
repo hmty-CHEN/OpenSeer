@@ -240,6 +240,11 @@ def test_1620_high_damage_counter():
     d = lost(b, 0); assert d > 300 and lost(b, 1) == d and b.status(1, '疲惫') > 0 and not b.fx(1, 47)
 
 
+def test_1620_counter_even_if_killed():
+    b = mk(3847, [nop(prio=1)], fsk=[hit(600, [(47, 4)])], fstats=BIG); b.set_hp(0, 500); b.step(0, 0)
+    assert b.hp(0) == 0 and lost(b, 1) > 0 and not b.fx(1, 47)
+
+
 def test_1620_low_damage_buff():
     b = mk(3847, [hit(100)], fsk=[hit(50), nop()], fstats=BIG); b.step(0, 0); h = b.hp(1)
     b.step(0, 1); assert h - b.hp(1) == 2 * base(100) and b.get('prio', 0) == 1

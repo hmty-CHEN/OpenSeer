@@ -595,19 +595,18 @@ FX_USE(1780) {
 }
 
 // ═════════════════ 斯布林蒂 1806 ═════════════════
-// p.v[0] 本次攻击触发了未来链接
+// p.v[0] 本次攻击用了谁的未来链接（下标+1）
 SOULMARK(1806, hooks({H_GAME_START, H_POWER, H_AFTER, H_LEAVE, H_DEFEATED}), sm_1806, hooks({H_GAME_START, H_POWER, H_AFTER, H_DEFEATED})) {
   Side& s = b.s[me]; const bool on = &p == &P(b, me);
-  // 参与结算的链接：队友的链接耗尽后才轮到挨打这只自己的（cv31074633）
-  bool mates = false; for (int i = 0; i < s.n; i++) if (i != s.act && link_of(b, me, i) && alive(s.pet[i])) mates = true;
-  auto in = [&](int i) { return (i != s.act || !mates) && link_of(b, me, i) && alive(s.pet[i]); };
-  auto low = [&] { float m = 1e9f; for (int i = 0; i < s.n; i++) if (in(i)) m = std::min(m, type_mul(b.cx.type, s.pet[i].type)); return m; };
+  // 参与结算的是全部带链接的存活精灵（含挨打这只）里被克制系数最低的那只，扣的也是它的 1 级（术语表“未来链接”）；并列时算挨打这只
+  auto who = [&] { int k = -1; float m = 1e9f; for (int j = 0; j < s.n; j++) { const int i = (s.act + j) % s.n; if (link_of(b, me, i) && alive(s.pet[i]) && type_mul(b.cx.type, s.pet[i].type) < m) { m = type_mul(b.cx.type, s.pet[i].type); k = i; } } return k; };
   switch (h) {
     case H_GAME_START: for (int i = 0; i < s.n; i++) if (&s.pet[i] != &p) mark_at(b, me, i, X_LINK, TF_KEEP | TF_MARK, {3}); break;
-    case H_POWER: p.v[0] = 0; if (foe_atk(b, me) && link_of(b, me, s.act)) { b.cx.eff = low(); p.v[0] = 1; TR("    [%d] 未来链接：克制倍数按 %.3g", me, b.cx.eff); } break;
+    case H_POWER: p.v[0] = 0; if (foe_atk(b, me) && link_of(b, me, s.act)) { const int k = who(); b.cx.eff = type_mul(b.cx.type, s.pet[k].type); p.v[0] = (i16)(k + 1); TR("    [%d] 未来链接：克制倍数按 %.3g", me, b.cx.eff); } break;
     case H_AFTER: {
-      if (!p.v[0] || !foe_atk(b, me) || !b.cx.hit) break;
-      p.v[0] = 0; if (Timed* l = link_of(b, me, s.act); l && --l->a[0] <= 0) del_fx(b, me, *l);      // 扣挨打这只自己的 1 级，队友的不动（2026-12-28 实战 图标 79，5 次一致；旧资料 cv31074633 说先扣队友）
+      if (!p.v[0] || !foe_atk(b, me)) break;
+      if (!b.cx.hit) { p.v[0] = 0; break; }                                         // 用过就清零：这一格会进观测
+      { const int k = p.v[0] - 1; p.v[0] = 0; if (Timed* l = link_of(b, me, k); l && --l->a[0] <= 0) del_fx(b, me, *l); }
     } break;
     case H_LEAVE:
       if (on && p.hp > 0 && voluntary(b, me) && !bench_ally(b, me))

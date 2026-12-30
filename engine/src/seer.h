@@ -325,6 +325,8 @@ inline Timed& mark_at(B& b, int side, int i, int eid, int fl, std::initializer_l
 Timed* find_fx(B& b, int side, int eid);                                                 // 找在场精灵或己方绑定的效果（含尚未生效的）
 void del_fx(B& b, int side, Timed& t); void use_cnt(B& b, int side, Timed& t);           // 移除；消耗 1 次
 inline int cnt_of(B& b, int side, int eid) { Timed* t = find_fx(b, side, eid); return t ? t->cnt : 0; }
+// Side.v 前 4 格：护盾、护罩里“本来源上次给的量 + 1”。0＝没记过（开局、实战重建），按整池都是自己的算；1＝空池之后别的来源先建的
+enum { SV_SH_SM = 0, SV_CV_SM = 1, SV_SH_TOTEM = 2, SV_CV_TOTEM = 3 };
 // 同源护盾、护罩只刷新不叠加（作者 2026-07-03，rpid 304687014657）。reshield 用于技能效果：己方还挂着本效果时先扣掉上次给的量再加，别的来源照常叠加
 inline void reshield(B& b, int me, int eid, int sh, int cv = 0) {
   if (find_fx(b, me, eid)) { b.s[me].shield = (i16)std::max(0, b.s[me].shield - sh); b.s[me].cover = (i16)std::max(0, b.s[me].cover - cv); }
@@ -334,7 +336,18 @@ inline void reshield(B& b, int me, int eid, int sh, int cv = 0) {
 inline int cover_same(B& b, int me, int eid, int n) {                                  // 同一效果的护罩不叠加，只补满到 n（ 第 1 局第 3 步：再放一次仍是 300；opus1015549320716353536）；返回新的自有量，记在 a[6]
   Timed* t = find_fx(b, me, eid); const int own = t ? std::min<int>(t->a[6], b.s[me].cover) : 0; add_cover(b, me, n - own); return n;
 }
-inline void shield_same(B& b, int me, int sh, int cv = 0) { add_shield(b, me, sh - b.s[me].shield); add_cover(b, me, cv - b.s[me].cover); }
+// 同源刷新、异源叠加（cv11904304、cv42367142、opus1220696664106336262）。
+// 自有量按 min(上次给的量, 当前值) 算，即先消耗别的来源；只换掉自己那一份。n <= 0 表示这次不给。
+inline void own_set(B& b, int me, int slot, i16& pool, int n, void (*add)(B&, int, int)) {
+  Side& s = b.s[me]; if (n <= 0 || s.P().hp <= 0) return;
+  const int own = s.v[slot] ? std::min<int>(s.v[slot] - 1, pool) : pool;
+  if (n > own) add(b, me, n - own); else pool = (i16)(pool - (own - n));
+  s.v[slot] = (i16)(std::min(n, 29999) + 1);
+}
+inline void shield_same(B& b, int me, int sh, int cv = 0, bool totem = false) {
+  own_set(b, me, totem ? SV_SH_TOTEM : SV_SH_SM, b.s[me].shield, sh, add_shield);
+  own_set(b, me, totem ? SV_CV_TOTEM : SV_CV_SM, b.s[me].cover, cv, add_cover);
+}
 
 // 共用积木（4000 起；编号小于 2700 的是官方效果号，也可直接当积木用）
 enum Block { BK_ATTR_FX_OFF = 4001,   // 回合类，持有者=施加方：对手属性技能命中效果失效
@@ -384,7 +397,7 @@ void swap_in(B& b, int side, int idx);                                      // �
 // 普通特性：Spec.trait = 种类 | 参数<<8（参数：属性/异常/能力项），trait_lv = 星级 0～5。数值见 docs/机制/09 §5
 enum Trait : u8 { TR_NONE, TR_ELEM, TR_HITRATE, TR_CRIT, TR_HARD, TR_EVADE, TR_TOUGH, TR_KILL, TR_REFILL, TR_PASSIVE_ST, TR_WEAKEN, TR_BOOST, TR_ABSORB, TR_VOID, TR_FLAT_PHY, TR_FLAT_SPE, TR_NOCRIT, TR_STRONG_PHY, TR_STRONG_SPE, TR_ST_PHY, TR_ST_SPE, TR_THORNS, TR_LEECH, TR_N };
 struct Spec { i32 pet; i32 sk[5]; i32 stat[6]; i32 r_crit, r_fix, r_pct, r_ctl, r_weak, r_all; i32 trait, trait_lv; i32 adv; i32 suit, title; i32 gem[5]; i32 rs[6]; i32 tz; i32 kings; };
-// 每只 36 个 int32；stat 顺序 体力 攻 防 特攻 特防 速；suit/title 只看首发那只（EQ 下标）；gem 为宝石 category；rs 为 异常编号|百分数<<8；tz 为 特质编号|异常编号<<16；kings 只看首发那只：选人背包里没出战的精灵王数量+1，0=不知道
+// 每只 36 个 int32；stat 顺序 体力 攻 防 特攻 特防 速；suit/title 只看首发那只（EQ 下标）；gem 为宝石 category；rs 为 异常编号|百分数<<8；tz 为 特质编号|异常编号<<16；adv 第 0 位是觉醒形态、第 1 位是不带魂印；kings 只看首发那只：选人背包里没出战的精灵王数量+1，0=不知道
 constexpr int SPEC_N = 36; static_assert(sizeof(Spec) == SPEC_N * 4);
 void default_cfg(Cfg& c);
 bool king_def(int def);                                                            // PETD 下标是不是精灵王（fx_b4）

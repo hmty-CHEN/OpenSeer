@@ -37,9 +37,9 @@ FX_ON(417, H_AFTER) { if (my_atk(b, me) && b.cx.hit && b.cx.dealt > 0) heal(b, m
 FX_USE(450) { heal(b, me, rnd(b, a[0], a[1])); }
 FX_USE(683) { fix_dmg(b, me, opp(me), rnd(b, a[0], a[1])); }
 FX_USE(491) { react_fx(b, me, 491, a[0], {a[1]}); }
-FX_ON(491, H_DOWN, H_PINK_IN, H_XDMG) {
+FX_ON(491, H_DOWN, H_PINK_IN, H_XDMG) {   // 百分比伤害不减（ 吸取 1/3 实掉 227=只过对方 35% 抗性，旧版再减半成 114；同样）；固定伤害没有反例，照旧
   if (h == H_DOWN) { if (foe_atk(b, me)) b.cx.down += t.a[0]; }
-  else if (h == H_PINK_IN) { if (b.pk.src == opp(me)) b.pk.amt -= b.pk.amt * t.a[0] / 100; }
+  else if (h == H_PINK_IN) { if (b.pk.src == opp(me) && b.pk.kind != K_PCT) b.pk.amt -= b.pk.amt * t.a[0] / 100; }
   else if (b.xd.src == opp(me) && b.xd.tgt == me) b.xd.amt -= b.xd.amt * t.a[0] / 100;
 }
 FX_USE(603) { inflict(b, me, opp(me), a[1], a[0], a[2]); }

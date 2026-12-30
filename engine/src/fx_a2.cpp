@@ -119,7 +119,7 @@ SOULMARK(849, hooks({H_APPEAR, H_PINK_IMM, H_ST_TRY, H_UP, H_DOWN, H_AFTER, H_DI
   }
 }
 FX_USE(1298) { if (clear_up(b, me, opp(me))) { const int i = rand_bench(b, opp(me)); if (i >= 0) bench_hurt(b, me, opp(me), i, b.s[opp(me)].pet[i].hpmax / 4, 1); } }
-FX_USE(1299) { react_fx(b, me, 1299, 3); }
+FX_USE(1299) { add_fx(b, me, 1299, 3, -1, TF_ROUND); }                                       // 后出手不延长（图标实战 7 次，2 局）；同一招的 1300 照样延长
 FX_ON(1299, H_AFTER) {
   if (b.cx.atk != opp(me)) return;
   if (b.cx.cat == ATTR) bench_heal_all(b, me, 100);

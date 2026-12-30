@@ -350,9 +350,9 @@ SOULMARK(1729, hooks({H_ROUND_START, H_BATTLE_END}), sm_1729) {
   const int o = opp(me);
   if (h == H_ROUND_START) {
     pp_sub_all(b, me, 1); pp_sub_all(b, o, 1);
-    const int v = 5 * pp_lost(b); Side& s = b.s[me];
+    const int v = 5 * pp_lost(b);
     // 同一来源的护盾、护罩是换成新值，不叠在旧的上面（：盾 85→140、140→195，引擎叠成 225、335）
-    if (const int n = std::min(v, 500); n > 0 && p.hp > 0) { s.shield = s.cover = 0; add_shield(b, me, n); add_cover(b, me, n); }
+    if (const int n = std::min(v, 500); n > 0) shield_same(b, me, n, n);
     return;
   }
   if (p.hp <= 0) return;

@@ -100,14 +100,14 @@ GEMS = {n: i for i, n in list(enumerate('冻伤 烧伤 中毒 速度 攻击 特�
 
 def spec(pet=0, skills=None, stats=None, bonus=None, res=(), trait=0, trait_lv=0, adv=0, suit=0, title=0, gems=(), status_res=None, tz=0):
     """一只精灵的 36 个 int32。skills：最多 5 个技能 id（第 5 个为第五技能），缺省用默认配招；stats：体力 攻 防 特攻 特防 速，缺省用默认面板；
-    bonus：在默认面板上再加的六项（刻印、称号、套装等，顺序同 stats）；res：暴击、固定、百分比、控制、弱化、全异常 抗性百分数；adv=1 使用觉醒（进阶）形态：魂印、种族值对应的面板、默认配招都换成觉醒版；觉醒魂印未实现的按普通形态。未收录的精灵 id 自动落到占位精灵。
+    bonus：在默认面板上再加的六项（刻印、称号、套装等，顺序同 stats）；res：暴击、固定、百分比、控制、弱化、全异常 抗性百分数；adv=1 使用觉醒（进阶）形态：魂印、种族值对应的面板、默认配招都换成觉醒版；觉醒魂印未实现的按普通形态。adv 再加 2 可卸下魂印。未收录的精灵 id 自动落到占位精灵。
     suit/title：套装、称号编号（全队以首发那只的为准；这里只带战斗内效果，面板加成见 gear.py）；gems：各技能位的宝石，名称或 category，空位给 0，如 ['威力', 0, '真伤']；status_res：单项异常抗性，如 {'麻痹': 55, '睡眠': 55}，最多 6 项；tz：特质名称或编号。"""
     v = np.zeros(SPEC_N, np.int32); v[0] = pet      # v[35] 只看首发那只：选人背包里没出战的精灵王数量+1（0=不知道），MatchEnv 会填
     if skills is not None:
         bad = [k for k in skills if k and int(k) not in SKILL_INDEX and not -109 < k < 0]; assert not bad, f'没有收录技能 {bad}'
         v[1:1 + len(skills)] = skills
     if stats is not None: v[6:12] = stats
-    elif bonus is not None: r = pet_table()[lib.seer_pet_index(int(pet))]; v[6:12] = (r[16:22] if adv and r[27] else r[2:8]) + np.asarray(bonus)
+    elif bonus is not None: r = pet_table()[lib.seer_pet_index(int(pet))]; v[6:12] = (r[16:22] if (adv & 1) and r[27] else r[2:8]) + np.asarray(bonus)
     for i, x in enumerate(res): v[12 + i] = x
     v[18], v[19], v[20] = TRAITS[trait] if isinstance(trait, str) else trait, trait_lv, adv
     v[21], v[22], v[34] = suit, title, TZ[tz] if isinstance(tz, str) else tz

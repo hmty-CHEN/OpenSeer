@@ -49,7 +49,9 @@ bool no_fifth(B& b, int me) { const Pet& p = P(b, me); return !p.sk[4] || (p.pp[
 void duel_end(B& b, int me, bool lose) {            // me 方精灵的决斗结束；lose=挂上落败
   if (Timed* t = find_fx(b, me, X_DUEL)) del_fx(b, me, *t);
   if (Timed* t = find_fx(b, opp(me), X_DUEL)) del_fx(b, opp(me), *t);
-  if (lose && !find_fx(b, me, X_LOSE)) add_fx(b, me, X_LOSE, sm_is(b, me, 2097) ? 4 : -1, -1, TF_KEEP, {P(b, me).hp <= 0 ? b.turn + 1 : 0});     // a0：因阵亡刚挂上的那一回合
+  if (!lose || find_fx(b, me, X_LOSE)) return;
+  add_fx(b, me, X_LOSE, sm_is(b, me, 2097) ? 4 : -1, -1, TF_KEEP, {P(b, me).hp <= 0 ? b.turn + 1 : 0});     // a0：因阵亡刚挂上的那一回合
+  if (Timed* f = find_fx(b, me, 4728)) f->a[1]++;                                  // 落败：己方危机感+1（术语 525；危机感存在琉梦的 4728 里）
 }
 
 // ───── 终末大天使 ─────  p.w[0]：1 本回合已触发诫罚 2 本回合已触发宽恕
@@ -306,7 +308,7 @@ SOULMARK(1919, hooks({H_ROUND_START, H_VALID, H_AFTER, H_HURT}), sm_1919) {     
         if (p.hpmax * 2 >= sum) p.v[0] = 1;
       }
       if (p.v[0]) add_hpmax(b, me, -(p.hpmax / 10));
-      else { const int n = p.hpmax / 100; add_hpmax(b, me, n); p.hp = (i16)std::min<int>(p.hpmax, p.hp + n); }   // 体力随上限一起提升
+      else add_hpmax(b, me, p.hpmax / 100);   // 只加上限，不加当前体力（实战 ：1016-510=506； 同）
       break;
     }
     case H_VALID: if (!p.v[0] && foe_atk(b, me) && !b.cx.invalid) imm_attack(b); break;
@@ -317,7 +319,7 @@ SOULMARK(1919, hooks({H_ROUND_START, H_VALID, H_AFTER, H_HURT}), sm_1919) {     
 
 // ═════════════════ 无限·欧根尼克 ═════════════════
 FX_WHILE(594, H_AFTER) { if (fx_ok(b) && b.cx.dealt < a[0]) inflict(b, me, opp(me), a[2], a[1]); }
-FX_USE(440) { bind_fx(b, me, 440, a[0], {a[1]}); }
+FX_USE(440) { add_fx(b, me, 440, a[0], -1, TF_ROUND | TF_FOE, {a[1]}); }                  // 后出手挂上也不多给一回合：图标 74 当回合末就 3→2（实战 ，第 5、8 步我 PP 只扣 1）
 FX_ON(440, H_USE_END) { if (b.cx.atk == opp(me) && b.cx.slot >= 0) pp_sub(b, opp(me), b.cx.slot, t.a[0] - 1); }
 FX_USE(125) { react_fx(b, me, X_CAP, a[0], {a[1]}, a[1]); }
 FX_USE(2060) { react_fx(b, me, 2060, a[0], {a[1], a[2], a[3]}); }

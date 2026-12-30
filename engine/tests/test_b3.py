@@ -1077,3 +1077,8 @@ def test_2033_all_up():
     assert b.fx(1, 48)
     b.set_stages(1, [2, 0, 0, 0, 0, 0]); b.step(0, 0)
     assert b.stages(0) == [3, 1, 1, 1, 1, 1] and b.stages(1)[0] == 0 and not b.fx(1, 48)
+
+
+def test_1327_shield_when_percent_reflected():                              # 实战 ：吸取的百分比伤害被反弹，血照回、盾照给
+    b = mk(0, [S(0, [(1327, 200, 3)], cat='物理', power=100)], fsk=[S(2, [(1818, 5)])]); b.set_hp(0, 500); b.step(N, 0); h = b.hp(1); b.step(0, N)
+    assert b.hp(1) == h - base(100) and b.get('shield', 0) == 333, b.log

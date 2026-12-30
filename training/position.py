@@ -93,7 +93,8 @@ def specs(team, n):
             ),
             "未知的配装字段",
         )
-        adv = number(p.get("adv", 0), 0, 1, "adv")
+        flags = number(p.get("adv", 0), 0, 3, "adv")
+        adv = flags & 1
         row = se.pet_table()[INDEX[pet]]
         check(not adv or row[27], "精灵没有可用的觉醒形态")
         moves = p.get("skills", se.default_moves(pet, adv))
@@ -137,7 +138,7 @@ def specs(team, n):
                 moves,
                 stats,
                 res=res,
-                adv=adv,
+                adv=flags,
                 trait_lv=number(p.get("trait_lv", 0), 0, 5, "trait_lv"),
                 gems=gems,
                 status_res=resist,

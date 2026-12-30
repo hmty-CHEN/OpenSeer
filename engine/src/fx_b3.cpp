@@ -696,7 +696,8 @@ FX_USE(1317) { if (!acted_first(b, me)) heal_frac(b, me, 1, a[0]); }
 FX_WHILE(1487, H_PRIO) { if (has_shield(b, me)) b.prio[me] += 1; }
 FX_WHILE(2100, H_UP) { if (fx_ok(b) && has_shield(b, me)) dmg_up(b, 100); }
 FX_USE(1092) { if (!acted_first(b, me) && inflict(b, me, opp(me), a[0]) != INF_OK) pct_dmg(b, me, opp(me), P(b, me).hp / std::max<int>(1, a[1])); }
-FX_WHILE(1327, H_AFTER) { if (fx_ok(b) && b.cx.dealt < a[0]) add_shield(b, me, drain_pct(b, me, 1, a[1])); }
+// 盾量跟吸取量走：百分比伤害被对手反弹时照样回血，护盾也照给（实战 ：回 362，盾 368→730）
+FX_WHILE(1327, H_AFTER) { if (fx_ok(b) && b.cx.dealt < a[0]) { const i32 v = frac(b, opp(me), 1, a[1]); drain_pct(b, me, 1, a[1]); add_shield(b, me, v); } }
 
 // p.w: 0 回合结束回 PP 的回合 1 强化不可消除的回合
 SOULMARK(2033, hooks({H_ROUND_START, H_UP, H_DOWN, H_BATTLE_END, H_ST_TRY, H_UPLOSS_TRY, H_PRE}), sm_2033) {

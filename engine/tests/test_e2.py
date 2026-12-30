@@ -131,8 +131,8 @@ def test_2108_record_and_attach():
     b.set_status(0, '中毒', 5); b.step(0, 0); assert b.status(0, '中毒') and b.status(1, '害怕')     # 第 2 回合不再解除；类型相同的命中附加记录的异常
 
 def test_2108_hit_attach_or_stagnate():
-    b = own(2108, [NOP], fsk=[NOP], stats=FAST); b.step(N, 0); b.step(0, 0); assert not b.status(0, STAG) and not b.status(1, STAG)     # 没有异常记录：不凝滞（实战 1230-033656 第 9、10 步，1230-015914 第 12 步）
-    b = own(2108, [NOP], fsk=[NOP], stats=FAST); b.set('v', ST['中毒'] + 1, 0, -1, 0); b.set('v', 3, 0, -1, 1); b.step(0, 0); assert b.status(1, '中毒') and not b.status(0, STAG)
+    b = own(2108, [NOP], fsk=[NOP], stats=FAST); b.step(N, 0); b.step(0, 0); assert not b.status(0, STAG) and not b.status(1, STAG)     # 没有异常记录：不凝滞（实战 ，）
+    b = own(2108, [NOP], fsk=[NOP], stats=FAST); b.step(N, 0); b.set('v', ST['中毒'] + 1, 0, -1, 0); b.set('v', 3, 0, -1, 1); b.step(0, 0); assert b.status(1, '中毒') and not b.status(0, STAG)
     b = own(2108, [hit()], fsk=[NOP], stats=FAST, fstats=BIG); b.step(N, 0); b.set('v', ST['中毒'] + 1, 0, -1, 0); b.set('v', 3, 0, -1, 1); b.step(0, 0); assert not b.status(1, '中毒') and b.status(0, STAG)     # 类型不同
     assert b.get('v', 0, -1, 1) == 1                                                              # 事象观测：使用后记录刷新为自身类型
 
@@ -567,3 +567,8 @@ def test_4745_skills():
 
 def test_2279():
     b = mk(0, [hit((2275,), power=10), hit((2279, 60), power=30000)], fsk=[NOP], stats=FAST, fteam=(0,)); b.step(0, 0); b.step(1, 0); b.step(N, 6); assert b.fx(1, 5529)
+
+
+def test_2108_record_cleared_on_reappear():                                 # 实战 ：换回场后没记到异常，攻击不凝滞
+    b = own(2108, [NOP], fsk=[NOP], stats=FAST, team=(0,)); b.set('v', ST['中毒'] + 1, 0, -1, 0); b.set('v', 1, 0, -1, 1)
+    b.step(6, N); b.step(5, N); assert b.get('v', 0, -1, 0) == 0; b.step(0, 0); assert not b.status(0, STAG) and not b.status(1, STAG), b.log

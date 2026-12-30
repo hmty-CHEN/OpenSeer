@@ -456,6 +456,7 @@ def test_2021_1472_732():
 def test_1499_wheels():
     b = own(1499, fsk=[NOP]); b.step(N, N)                  # 确定模式取第②项：清 1 技能 PP、回血
     assert 0 in b.pp(1)[:1]
+    b = own(1499, fsk=[S((1343, 1))]); b.step(N, 0); assert not b.fx(1, 1343)      # 轮子给的效果消不掉
     b = own(1499, fsk=[NOP], fteam=(0,)); b.set_hp(0, 100); b.step(N, 6)
     assert b.stages(0) == [1] * 6 and b.get('shield', 0) == 200 and b.get('cover', 0) == 200 and b.stages(1) == [-1] * 6 and b.hp(0) > 100
 
@@ -667,3 +668,12 @@ def test_1898_1847_no_trigger():
 def test_1410_1992_no_trigger():
     b = own(1410, fsk=[hit()]); b.step(N, 0); assert b.status(1, '失明') == 0
     b = own(1992, fsk=[S((33,))]); b.step(N, 0); assert b.status(1, BURN) == 0
+
+
+def test_2542_dili_becomes_shield_turns():                                  # 实战 ：护盾在身时登场的 1 回合砥砺变成 3 回合
+    b = mk(0, [S((2542, 300, 3, 37)), S((2543, 10175))], fsk=[NOP], team=(0,)); b.step(0, N)
+    b.op('inflict', 0, ST['砥砺'], 1); assert b.status(0, DILI) == 3
+
+def test_2542_converts_once():                                                # 换成的砥砺不再被本效果换一次（曾递归到深度上限）
+    b = mk(0, [S((2542, 300, 3, 37)), S((2543, 10175))], fsk=[S((1231, 100, 6, 3))], fstats=FAST, team=(0,)); b.step(0, N)
+    log = b.step(N, 0); assert b.status(0, DILI) > 0 and log.count('进入砥砺') == 1, log

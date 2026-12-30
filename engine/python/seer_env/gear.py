@@ -28,7 +28,7 @@ def title_id(x): return x if isinstance(x, (int, np.integer)) else TITLES[x] if 
 
 def race(pet, adv=0):
     """种族值六维。未收录的精灵按占位精灵。"""
-    p = PETS.get(pet) or PETS[0]; return (p['race_adv'] if adv and p['race_adv'] else p['race'])
+    p = PETS.get(pet) or PETS[0]; return (p['race_adv'] if (adv & 1) and p['race_adv'] else p['race'])
 
 
 def six(x, fill=0):
@@ -229,7 +229,7 @@ def default_build(pet, adv=0, tier='标准', style=None, user=True):
 
 def loadout(pet, build=None, suit='晨曦', title='神话', visor='漫游者-AH', res=(35, 35, 35, 0, 0, 5), adv=0, skills=None, tier='标准', style=None, **kw):
     """一只精灵的实战 spec（36 个 int32）。配招不合游戏规则（学不会、第五技能放错位、重复、多颗技能石、未觉醒用进阶）时报错。build 覆盖 default_build 的各项：nature、ev、iv、marks、trait、gems（{技能 id: 宝石名}）、status_res、res、skills（编号、名称或“火石-S-特殊”，见 moves.py）。套装按首发那只生效，全队应传同一套。"""
-    b = default_build(pet, adv, tier, style) | (build or {}); p = PETS.get(pet) or PETS[0]; own = skills if skills is not None else (b.get('skills_adv') if adv else None) or b.get('skills')
+    b = default_build(pet, adv, tier, style) | (build or {}); p = PETS.get(pet) or PETS[0]; own = skills if skills is not None else (b.get('skills_adv') if adv & 1 else None) or b.get('skills')
     sk = [to_move(pet, k, adv) for k in own or default_moves(pet, adv)]; why = check_moves(pet, sk, adv) if own else ''; assert not why, f"{p['name']} 配招不合规：{why}"
     g = default_gems(pet, sk, is_phys(pet, adv)) if b['gems'] is None else b['gems']; assert len(g) <= 3, f"{p['name']} 配了 {len(g)} 颗宝石，三个刻印最多 3 颗"; gems = [g.get(k, g.get(str(k), 0)) for k in sk[:4]]                       # 第五技能不能绑刻印和宝石
     st = panel(pet, b['nature'], b['ev'], b['marks'], suit, title, visor, adv, iv=b['iv'])
@@ -253,7 +253,7 @@ def random_build(pet, rng, adv=0, tiers=(.5, .3, .2), vary=.5, moves=.5, wild=0.
     tier = TIERS[rng.choice(3, p=np.asarray(tiers) / sum(tiers))]; style = list(STYLES)[rng.integers(len(STYLES))] if rng.random() < vary else None; b = default_build(pet, adv, tier, style); me = user_builds().get(pet, {})
     if 'trait' not in me and rng.random() < (max(vary, .6) if vary else 0): n, w = zip(*_TR[is_phys(pet, adv)]); t = str(rng.choice(n, p=np.array(w) / sum(w))); b['trait'] = str(rng.choice(list(TRAITS))) if t == '?' else t
     if 'status_res' not in me and rng.random() < (vary if pet in _builds() else max(vary, .7) if vary else 0): b['status_res'] = random_res(rng)   # 对手看得到抗性，多见些搭配
-    key = 'skills_adv' if adv else 'skills'
+    key = 'skills_adv' if adv & 1 else 'skills'
     if key not in me and 'skills' not in me and rng.random() < moves: b[key] = random_moves(pet, rng, adv, base=[to_move(pet, k, adv) for k in b.get(key) or b.get('skills') or default_moves(pet, adv)], wild=wild)
     if 'gems' not in me and rng.random() < vary: b['gems'] = random_gems(pet, b.get(key) or b.get('skills') or default_moves(pet, adv), rng, adv, .1)
     return b

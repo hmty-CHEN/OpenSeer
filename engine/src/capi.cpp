@@ -1,4 +1,4 @@
-
+// C 接口：批量环境（零拷贝写入调用方缓冲）、单局调试读写、静态表导出。字段含义见 engine/docs/接口.md
 #include "obs_cnt.h"
 #include <atomic>
 #include <cmath>
@@ -263,7 +263,7 @@ static i64 icon(B& b, int side, int k, bool set, i64 val) {
 static i64 acc(B& b, const char* f, int side, int slot, int k, bool set, i64 val) {
   Side& s = b.s[side & 1]; Pet& p = s.pet[slot < 0 ? s.act : slot % 6];
   if (set && !strcmp(f, "v") && k % 14 == 0 && p.sm == 2150 && &p == &s.P()) s.mirror = (u8)val;      // 弥沦之镜面数另有一份给能力等级用，一起改
-  if (!strcmp(f, "star")) {
+  if (!strcmp(f, "star")) {                                                            // 星执记录的异常（没有是 -1）；写入同样，-1 删除。对局面板从开局就写明，双方都能看到
     Timed* t = find_fx(b, side & 1, 4511);
     if (set) { if (val < 0) { if (t) del_fx(b, side & 1, *t); return -1; } if (!t) t = &add_fx(b, side & 1, 4511, -1, -1, TF_SIDE | TF_MARK); t->a[0] = (i16)val; b.dirty = 1; }
     return t ? t->a[0] : -1;
@@ -279,8 +279,9 @@ static i64 acc(B& b, const char* f, int side, int slot, int k, bool set, i64 val
   PF("turn", b.turn) PF("phase", b.phase) PF("winner", b.winner) PF("first", b.first) PF("host", b.host) PF("rng", b.rng) PF("must", b.must[side & 1]) PF("prio", b.prio[side & 1]) PF("spd", b.spd[side & 1]) PF("det", b.cfg.det) PF("max_turn", b.cfg.max_turn)
   if (!strcmp(f, "icon")) return icon(b, side & 1, k, set, val);
   if (!strcmp(f, "buff")) {                                                            // 界面图标对应的回合类、次数类效果：k=效果号，挂在对手身上的加 10000，按次数算的加 20000；slot<0 读写剩余回合或次数（0=没有，写入时没有就补上），否则是第几个参数
+                                                                                       // 693 里“攻击伤害提升”那几条（2591、2119）界面上是图标 904，不是 169“额外提升”：读 169 时跳过
     const int e = k % 10000, fl = k >= 20000 ? 0 : k >= 10000 ? TF_ROUND | TF_FOE : TF_ROUND; Timed* t = nullptr;
-    for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid == e && !((s.fx[i].fl ^ fl) & TF_FOE) && (s.fx[i].who < 0 || s.fx[i].who == s.act)) { t = &s.fx[i]; break; }
+    for (int i = 0; i < s.nfx; i++) if (s.fx[i].eid == e && !(e == 693 && (s.fx[i].key == 2591 || s.fx[i].key == 2119)) && !((s.fx[i].fl ^ fl) & TF_FOE) && (s.fx[i].who < 0 || s.fx[i].who == s.act)) { t = &s.fx[i]; break; }
     if (slot >= 0) { if (t && set) t->a[slot % 7] = (i16)val; return t ? t->a[slot % 7] : 0; }
     if (set && val <= 0) { if (t) del_fx(b, side & 1, *t); return 0; }
     if (set && !t) t = &add_fx(b, side & 1, e, k >= 20000 ? -1 : (int)val, k >= 20000 ? (int)val : -1, fl);

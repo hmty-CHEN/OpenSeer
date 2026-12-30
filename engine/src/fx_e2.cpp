@@ -175,7 +175,7 @@ SOULMARK(2108, hooks({H_ROUND_START, H_APPEAR, H_LETHAL, H_HURT, H_DEATH, H_ST_I
   const int o = opp(me);
   switch (h) {
     case H_ROUND_START: p.v[2] = 0; break;                                      // 上回合到 0 后又被别的效果奶回来：标记作废
-    case H_APPEAR: p.w[0] = 1; p.w[1] = p.w[2] = 0; break;
+    case H_APPEAR: p.w[0] = 1; p.w[1] = p.w[2] = 0; p.v[0] = p.v[1] = 0; break;   // 每次登场重新记录（魂印“自身登场之后，记录当回合…”；实战 ：换回场后没记到异常，不凝滞）
     case H_LETHAL: if (!p.v[3] && b.le.kind != K_KILL && b.le.kind != K_COST) p.v[2] = 1; break;
     case H_HURT: if (p.hp > 0) p.v[2] = 0; break;
     case H_DEATH:

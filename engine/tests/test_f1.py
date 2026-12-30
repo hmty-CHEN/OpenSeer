@@ -464,3 +464,6 @@ def soulcurse(oracle):
     b.set('type', pet_type_of(3541), 1)                          # 双系
     if oracle: b.op('count_fx', 0, ORACLE, 9)
     b.step(0, N); s = b.statuses(1); assert not oracle or all('诅咒' in x for x in s), s; return s
+
+def test_491_pct_not_halved():                                            # 百分比伤害不吃 491（录像 ）
+    b = mk(0, [E((491, 2, 50))], fsk=[NOP]); b.step(0, N); hp = b.hp(0); b.op('pct', 0, 200); assert hp - b.hp(0) == 200, hp - b.hp(0)

@@ -126,7 +126,7 @@ void sub_takeover(B& b, int me, Pet& p) {
   if (Timed* t = find_fx(b, me, 2581)) del_fx(b, me, *t);   // 第五给的最优系别不随副位接替（rpid 314905879345，2026-09-24）
 }
 }  // namespace
-SOULMARK(2149, hooks({H_LEAVE, H_GAME_START, H_PRIO, H_UP, H_AFTER, H_TURN_END, H_APPEAR, H_DEATH, H_BLOCK, H_PRE, H_USE_END, H_MASK, H_HURT}), sm_2149, hooks({H_GAME_START}), hooks({H_AFTER, H_HURT})) {   // w0：对手这一下攻击打中时自己还有体力
+SOULMARK(2149, hooks({H_LEAVE, H_GAME_START, H_PRIO, H_UP, H_AFTER, H_NEW_END, H_APPEAR, H_DEATH, H_BLOCK, H_PRE, H_USE_END, H_MASK, H_HURT}), sm_2149, hooks({H_GAME_START}), hooks({H_AFTER, H_HURT})) {   // w0：对手这一下攻击打中时自己还有体力
   const int o = opp(me);
   if (h == H_GAME_START) {
     p.v[0] = &p == &b.s[me].pet[0] ? 0 : 1; role_stat(p, p.v[0], 1);
@@ -158,7 +158,7 @@ SOULMARK(2149, hooks({H_LEAVE, H_GAME_START, H_PRIO, H_UP, H_AFTER, H_TURN_END, 
     } break;
     case H_BLOCK: if (sub && foe_atk(b, me) && b.cx.crit && b.cx.dmg > 0) block_dmg(b); break;
     case H_PRE: if (sub && my_atk(b, me)) b.cx.ign_shield = 1; break;
-    case H_TURN_END:
+    case H_NEW_END:                                      // 在异常回合数扣减之前：实战里这里挂上的异常、抵抗当回合就扣 1（，：异常抵抗、睡眠剩 1 而不是 2）
       if (p.v[0] == 1 && sub) {                          // 钺任副位：每造成 300 点伤害附加 1 种控制异常（余数累计）
         p.v[2] = (i16)std::min<i32>(30000, p.v[2] + b.s[me].atk_dealt + b.s[o].pink_taken + b.s[o].true_taken);
         while (p.v[2] >= 300) { p.v[2] -= 300; rand_st(b, me, 1, 100, ST_CTRL & ~ST_LIMIT); }          // 原文：非限制类的控制类异常
@@ -210,11 +210,11 @@ FX_WHILE(2589, H_BLOCK, H_AFTER) {
   else if (fx_ok(b) && r == 0 && b.cx.atk == me && b.cx.dealt > 0) heal(b, me, b.cx.dealt, true);   // 主动的伤害后续航 0 血也触发（opus1253455135549423620）
 }
 FX_USE(2584) { kill_fx(b, me, 2584); }
-// 瀚宇星皇作为额外精灵加入：额外精灵不占出战栏位、不参与切换、不计存活（bwiki“额外精灵”、cv43726667），留下的只有持续的星皇之赐，没有星皇之佑；仍会被帝皇侠、薇尔诗挡住（cv53160604）
+// 瀚宇星皇作为额外精灵加入：额外精灵不占出战栏位、不参与切换、不计存活（bwiki“额外精灵”、cv43726667），留下的是持续的星皇之赐（a0=1 表示来自额外精灵，回合末它照样指定一次在场精灵），没有星皇之佑；仍会被帝皇侠、薇尔诗挡住（cv53160604）
 constexpr int GIFT_FX = 4532;                             // fx_b2：星皇之赐
 FX_ON(2584, H_KILL) {
   const Side& s = b.s[me]; for (int i = 0; i < s.n; i++) if (s.pet[i].id == 3291 && !s.pet[i].gone) return;
-  if (!find_fx(b, me, GIFT_FX)) { add_fx(b, me, GIFT_FX, -1, -1, TF_SIDE | TF_MARK); TR("    [%d] 瀚宇星皇作为额外精灵加入", me); }
+  if (!find_fx(b, me, GIFT_FX)) { add_fx(b, me, GIFT_FX, -1, -1, TF_SIDE | TF_MARK, {1}); TR("    [%d] 瀚宇星皇作为额外精灵加入", me); }
 }
 FX_USE(2581) {
   const int r = role(b, me); if (r < 0) return;
@@ -257,9 +257,10 @@ FX_ON(A_STAR, H_TURN_END) {
   if (!t.a[1]) return;
   t.a[1] = 0; const int o = opp(me); dispel(b, me, o); clear_up(b, me, o); inflict(b, me, o, S_PARA);
 }
-SOULMARK(2146, hooks({H_SPEED, H_ST_OUT, H_AFTER, H_ROUND_START, H_PRIO, H_BATTLE_END, H_TURN_END, H_ST_TRY, H_DROP_TRY, H_POWER, H_PRE, H_ONHIT, H_MASK, H_LEAVE}), sm_2146, hooks({H_ST_OUT}), hooks({H_AFTER})) {
+SOULMARK(2146, hooks({H_SPEED, H_ST_OUT, H_AFTER, H_ROUND_START, H_PRIO, H_BATTLE_END, H_TURN_END, H_ST_TRY, H_DROP_TRY, H_POWER, H_PRE, H_VALID, H_ONHIT, H_MASK, H_LEAVE}), sm_2146, hooks({H_ST_OUT}), hooks({H_AFTER})) {
   const int o = opp(me);
   if (h == H_ST_OUT) {                                    // 场下：对手执行低于自身体力百分比的异常附加
+    if (const Timed* x = find_fx(b, me, A_HOLY); x && x->a[1]) return;
     if (b.st.src == o && b.st.tgt == me && !mine(b, me, p) && all_thunder(p) && b.st.pct > 0 && b.st.pct * p.hpmax < p.hp * 100) gain_star(b, me);
     return;
   }
@@ -300,6 +301,7 @@ SOULMARK(2146, hooks({H_SPEED, H_ST_OUT, H_AFTER, H_ROUND_START, H_PRIO, H_BATTL
     case H_DROP_TRY: if (awake) b.deny = 1; break;
     case H_POWER: if (awake && my_atk(b, me)) b.cx.must_crit = 1; break;
     case H_PRE: if (awake && b.cx.atk == me) b.cx.must_hit = 1; if (p.w[2] && my_atk(b, me)) down_cap(b, 30); break;
+    case H_VALID: if (awake && b.cx.atk == me) b.force_hit(); break;             // 觉醒“命中效果强制生效”＝强制执行：被盔挡下照样执行效果，变威力的招还会重新打出伤害（实战 ，裂阳圣耀破了尤纳斯的盔）
     case H_ONHIT: if (awake && b.cx.atk == me) b.cx.fx_off = 0; break;
     case H_MASK: if (awake) free_slots(b, me, 31); break;
     case H_LEAVE: p.v[0] = p.v[2] = 0; break;                                    // 雷辰、觉醒状态下场不保留（作者 2026-10-25、2026-08-28“没写本场战斗就默认下场重置”）
@@ -308,9 +310,9 @@ SOULMARK(2146, hooks({H_SPEED, H_ST_OUT, H_AFTER, H_ROUND_START, H_PRIO, H_BATTL
 FX_USE(794) { if (clear_up(b, me, opp(me))) react_fx(b, me, 794, a[0]); }
 FX_ON(794, H_BLOCK) { if (foe_atk(b, me)) block_dmg(b); }
 FX_MISS(2570) { if (b.cx.invalid || b.cx.dodge) { dispel(b, me, opp(me)); heal_full(b, me); } }
-FX_USE(2576) { react_fx(b, me, 2576, a[0], {a[1]}); }
+FX_USE(2576) { add_fx(b, me, 2576, a[0], -1, TF_ROUND, {a[1]}); }                        // 后出手不延长（、图标 4→3）
 FX_ON(2576, H_PINK_IN) { b.pk.amt = std::min<i32>(b.pk.amt, t.a[0]); }
-FX_USE(1200) { react_fx(b, me, 1200, a[0], {a[1], a[2]}); }
+FX_USE(1200) { add_fx(b, me, 1200, a[0], -1, TF_ROUND, {a[1], a[2]}); }                 // 后出手不延长（同上两步图标 385）
 FX_ON(1200, H_AFTER) { if (foe_atk(b, me) && inflict(b, me, opp(me), t.a[1], t.a[0]) != INF_OK) dispel(b, me, opp(me)); }
 FX_USE(1834) { count_fx(b, me, 1834, a[0], {a[1], a[2]}); }
 FX_ON(1834, H_CAP) {
@@ -500,7 +502,9 @@ FX_ON(A_HOLY, H_AFTER, H_NEW_END) {
   if (h == H_NEW_END) { annihilated_expire(b, me, t); return; }
   if (!foe_atk(b, me) || !b.cx.hit) return;
   const int n = t.cnt; const bool dec = b.cx.dealt > b.cx.sk->power;                     // 技能原本的威力（cv26878785）
-  for (int i = 0; i < n; i++) inflict(b, opp(me), me, S_TIRED, 70);
+  // a1：正在由身上的圣诰附加疲惫。执行方是带着圣诰的这一方，不算对手执行，场下雷伊不得辰律（ 4 次：对面雷伊上场后没有雷辰可转化）
+  auto self = [&](int v) { if (Timed* x = find_fx(b, me, A_HOLY)) x->a[1] = (i16)v; };
+  self(1); for (int i = 0; i < n; i++) inflict(b, opp(me), me, S_TIRED, 70); self(0);
   if (dec) use_cnt(b, me, t);
 }
 FX_ON(A_EVIL, H_AFTER, H_NEW_END) {
