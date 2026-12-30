@@ -8,7 +8,7 @@ import torch
 from .data import C, ENGINE, require
 from .draft import Draft
 from .evaluate import interval, match
-from .net import EXTRA
+from .net import EXTRA, GROWN
 from .ppo import network
 from .squads import holdout
 
@@ -55,6 +55,8 @@ def load(path, device="cpu"):
         require(sorted(data.files) == sorted(keys), "权重字段不匹配")
         for group, name, tensor in public_parameters(nets):
             a = data[f"{group}.{name}"]
+            if group == "model" and name in GROWN and a.shape == (tensor.shape[0], tensor.shape[1] - GROWN[name]):
+                a = np.pad(a, ((0, 0), (0, GROWN[name])))
             require(a.shape == tuple(tensor.shape) and a.dtype == np.float32
                     and np.isfinite(a).all(), f"参数异常 {name}")
             tensor.copy_(torch.from_numpy(a))

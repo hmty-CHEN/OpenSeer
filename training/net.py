@@ -21,7 +21,8 @@ from .memory import EV, K, M, MS
 T = 1 + 6 + 9 + 5 + K
 SORT = json.loads((Path(__file__).parent / "data/fx_sort.json").read_text())  # 效果编号: [[第几个参数是种类, 0 异常编号 / 1 幕的颜色 / 2 系别 / 3 二选一之类的小编号 / 4 位掩码], ...]，最多两个
 KINDS = 5  # 对手动作类别：攻击、属性、换人、用药、其他
-EXTRA = ("swap",)  # 只在训练时用的预测头，给实战和历史版本的文件里不带
+EXTRA = ("swap",)  # 只在训练时用的预测头，推理文件不导出这部分
+GROWN = {"cand_in.weight": 2, "belief.clue.0.weight": 4, "belief.slot.weight": 1}  # 2026-12-30 起在末尾加了几列的输入层，旧权重补 0 后输出不变
 LATER = ("kit", "swap", "belief")  # 后来加的模块，旧文件里没有，补上不改变输出的初值
 TRAITS = 24  # 养成特性的种类数，留了余量
 MIDDLE = 3  # 第几层之后估计对手的隐藏量
@@ -118,8 +119,8 @@ class Belief(nn.Module):
 
     def __init__(self, d):
         super().__init__()
-        self.clue = nn.Sequential(nn.Linear(19, 64), nn.SiLU(), zero(nn.Linear(64, d)))  # clues.py 的依据 + 双方速度之比
-        self.slot = zero(nn.Linear(5, 96))  # 每个技能：剩余 PP 估算 3 项、估计伤害、伤害占当前体力几成
+        self.clue = nn.Sequential(nn.Linear(23, 64), nn.SiLU(), zero(nn.Linear(64, d)))  # clues.py 的依据（前 18 格）+ 双方速度之比 + PP 同步和总缺口 4 格
+        self.slot = zero(nn.Linear(6, 96))  # 每个技能：剩余 PP 估算 3 项、估计伤害、伤害占当前体力几成、按 PP 缺口附加的固定伤害
         self.race = zero(nn.Linear(1, d))  # 己方每只对对手在场那只的速度之比
         self.seat = zero(nn.Linear(6, d))  # 对手这只在背包第几位（圆点位置，公开）。薇尔诗、帝皇之戎这类看相邻位置
         self.norm = nn.LayerNorm(d)
@@ -132,6 +133,18 @@ class Belief(nn.Module):
         part = [0, *(i for i in range(len(se.TYPES)))]
         self.register_buffer("stab", torch.as_tensor(clues.STAB)[part][:, part], persistent=False)
         self.register_buffer("usual", torch.as_tensor(clues.PRIOR), persistent=False)
+        self.register_buffer("lack", F.pad(torch.as_tensor(clues.LACK), (0, 0, 1, 0)), persistent=False)
+        self.register_buffer("full", F.pad(torch.as_tensor(clues.FULL), (1, 0)), persistent=False)
+
+    def debt(self, p, sk, si, clue):
+        """按 PP 缺口附加固定伤害的招（残戮砍杀等）这一下大约附加多少/1000 [B,2,6,5]：自己缺的是真值，对手缺的用推算。"""
+        own = ((self.full[si[:, 0]] - sk[:, 0, ..., 2] * 10).clamp(min=0) * sk[:, 0, ..., 0]).sum(-1)
+        gap, on = torch.stack([own, clue[..., 20] * 100], 1), p[..., 2]
+        face = (gap * on).sum(2)[:, :, None, None].flip(1)
+        hard = (p[..., 57] * on).sum(2)[:, :, None, None].flip(1)  # 对面在场那只的固伤抗性
+        k = self.lack[si]
+        x = k[..., 0] * (gap[..., None] + 1) + k[..., 1] * face
+        return (x * (1 - hard) / 1000).clamp(max=4)
 
     def damage(self, p, ids, sk, st, panel, clue):
         """按公开信息估双方在场对打的伤害 [B,2,6,5,2]：点数/1000、占对面当前体力几成；以及速度之比（己方对其在场、对方对我在场）。
@@ -235,7 +248,7 @@ class Net(nn.Module):
         body = L.OP + 32 + 16 + 24 + L.OCN + 2 * 96 + 48 + M
         self.own_in = nn.Linear(body + 96 + 8 + 8 + 8 + 6, d)
         self.foe_in = nn.Linear(body, d)
-        self.cand_in = nn.Linear(96 + 3, d)
+        self.cand_in = nn.Linear(96 + 3 + 2, d)
         self.global_in = nn.Linear(L.OG + L.N_ACT + 32, d)
         self.move_in = nn.Linear(96 + 1, d)
         self.event_in = nn.Linear(2 * (32 + 32 + 32 + EV) + 1 + K, d)
@@ -301,6 +314,15 @@ class Net(nn.Module):
         bind = torch.where((ix == 0)[..., None], p[:, :, None, :, 2], bind)
         return bind.transpose(2, 3) @ x
 
+    def _load_from_state_dict(self, state, prefix, *rest):
+        for name, more in GROWN.items():
+            key = prefix + name
+            value = state.get(key)
+            rows, columns = self.get_parameter(name).shape
+            if value is not None and value.shape == (rows, columns - more):
+                state[key] = F.pad(value, (0, more))
+        super()._load_from_state_dict(state, prefix, *rest)
+
     def skills(self):
         """全部技能的向量表 [N+1,32]。"""
         x = self.compose(torch.cat([self.effect(self.parts), self.args], -1)) * (self.parts > 0)[..., None]
@@ -326,7 +348,9 @@ class Net(nn.Module):
         ) * sk[..., :1]
         with torch.autocast(p.device.type, enabled=False):
             clue = o["clue"].float()
+            clue = F.pad(clue, (0, 22 - clue.size(-1)))  # 旧局面没有末 4 格
             hit, race = self.belief.damage(p, ids, sk, self.stype[si], self.panel[ids[:, 1, :, 0]], clue)
+            hit = torch.cat([hit, self.belief.debt(p, sk, si, clue)[..., None]], -1)
         pp = o["pp"].float()
         s = s + self.belief.slot(torch.cat([F.pad(pp[:, None], (0, 0, 0, 0, 0, 0, 1, 0)), hit], -1)) * sk[..., :1]
         soul = sm(ids[..., 2])
@@ -353,8 +377,9 @@ class Net(nn.Module):
         ci = o["cand"].long() + 1
         flag = torch.zeros(b, 9, 3, device=p.device).scatter_add_(
             1, at.expand(-1, -1, 3), torch.cat([known, p[:, 1, :, 2:4] * known], -1))
-        foe = self.cand_in(torch.cat([dex(ci), flag], -1))
-        live = (self.foe_in(body[:, 1]) + self.foe_res(rs_foe) + each[:, 1] + self.belief.clue(torch.cat([clue, race[:, 1]], -1)) + self.belief.seat(self.eye6)) * known
+        aid = o["aid"].float() if "aid" in o else flag.new_zeros(b, 9, 2)  # 开局就公开在队里的；旧局面没有这一项
+        foe = self.cand_in(torch.cat([dex(ci), flag, aid], -1))
+        live = (self.foe_in(body[:, 1]) + self.foe_res(rs_foe) + each[:, 1] + self.belief.clue(torch.cat([clue[..., :18], race[:, 1], clue[..., 18:]], -1)) + self.belief.seat(self.eye6)) * known
         foe = foe.scatter_add(1, at.expand(-1, -1, foe.size(-1)), live.to(foe.dtype))
 
         m = o["mask"].float()
@@ -394,7 +419,7 @@ class Net(nn.Module):
         fix = (self.belief.left(hold)[:, :, None] + self.belief.move(s[:, 1])).float()
         fix = torch.stack([pp[..., 1] + fix[..., 0], pp[..., 2] + fix[..., 1]], -1)  # 剩余点数/10、预计误差/10
         with torch.no_grad():
-            likely = torch.cat([self.kit.likely(y, ci, shown, table), torch.maximum(there.sigmoid(), flag[..., :1])], -1)
+            likely = torch.cat([self.kit.likely(y, ci, shown, table), torch.maximum(there.sigmoid(), torch.maximum(flag[..., :1], aid[..., :1]))], -1)
         send = self.belief.tell(p, self.panel[ids[:, 1, :, 0]], guessed.detach(), torch.cat([fix.detach(), pp[..., :1]], -1), sk, skill(si[:, 1]), trait.detach()) * known
         z = torch.cat([z[:, :7], (z[:, 7:16] + self.belief.kit(likely)).scatter_add(1, at.expand(-1, -1, z.size(-1)), send.to(z.dtype)), z[:, 16:]], 1)
         for layer in self.blocks[MIDDLE:]:

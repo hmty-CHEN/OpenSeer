@@ -5,6 +5,7 @@ ps   每个技能的使用记录：用过几次、最近和最大伤害、多久
 pp、clue 对手剩余 PP、最大体力、攻防、速度的推算依据，见 clues.py
 ev   最近 8 步公开事件：谁在场、用了什么技能、先后手、伤害、换人、用药、阵亡
 cand 对手 BP 后剩下的 9 只候选；没亮相的只告诉网络“可能在后排”，不泄露实际出战名单
+aid  候选里开局就在界面上露了底的（没登场也画着图标，有的还有入场动画）：确定在队里、剩余支援次数的比例。站第几位不给
 late 对手阵亡后补位的同时，我方就要出下一回合的招，双方都交了才公布换上谁（2026-12-28 实战录像 20 多次一致）。
      所以补位后的第一次出招，对手一侧停在阵亡那一刻；双方同时阵亡时，自己刚换上的看得到
 """
@@ -26,6 +27,8 @@ STATUS = np.r_[25:56, 72:NIGHTMARE, NIGHTMARE + 1 : 83]  # 23、24 是“控制�
 COVER = np.r_[12:18, 23:25, STATUS]
 LIVE = (slice(5, 6), slice(9, 18), slice(23, 56), slice(69, 71), slice(72, 83))  # 只有在场时才看得到、离场后停在最后所见的项
 RESIST = (slice(56, 62), slice(63, 69))  # 各项抗性，点开对手头像可看；养成特性和特质看不到
+OPEN = (622, 740, 1030, 1844, 1930, 1940, 1972, 2046)  # 开局就画图标的魂印：瀚宇星皇、圣灵守护奥斯卡（两种形态）、蓓丽安特、闪光皮神、奥菲利娅、琉梦、涂蝶（72 局录像里 43 次在后排，次次都有）
+AIDS = {1930: (0, 7), 1940: (1, 5)}  # 图标上的剩余次数：引擎 v 里记已用次数的那一格、总次数
 STONE0 = -20000  # 引擎 seer.h 的技能石编号起点
 _hidden = Path(__file__).parent / "data/hidden_counters.json"
 HIDDEN = {int(k): v for k, v in json.loads(_hidden.read_text()).items()} if _hidden.exists() else {}
@@ -56,6 +59,8 @@ class Memory:
         self.show = np.ones((2401, 12), np.float16)
         for k, v in HIDDEN.items():
             self.show[k + 1, v] = 0
+        self.open, self.aids = np.zeros((2, 2401), np.float32)
+        self.open[np.array(OPEN) + 1] = self.aids[np.array(list(AIDS)) + 1] = 1
         t = se.skill_table()[:, 0].astype(np.int64)  # 技能石只公开系别、等级、类别，完美石的种类不给
         self.public = np.where(t < STONE0, np.arange(len(t)) - ((STONE0 - t) & 7), np.arange(len(t))).astype(np.int16)
 
@@ -86,6 +91,8 @@ class Memory:
         i = np.flatnonzero(self.late) + 2 * self.lo
         for k, v in state.items():
             if k.startswith("held_"):
+                if k == "held_clue" and v.shape[-1] == 18:  # 2026-12-30 前没有 PP 同步和总缺口
+                    v = np.pad(v, (*[(0, 0)] * (v.ndim - 1), (0, 4)))
                 if k[5:] not in self.held:
                     self.held[k[5:]] = np.zeros((2 * self.total, *v.shape[1:]), v.dtype)
                 self.held[k[5:]][i] = v
@@ -174,6 +181,16 @@ class Memory:
             x[..., j] = np.where(soul == k, np.round(np.clip(cnt[..., j] / np.maximum(top, 1e-3), 0, 2), 3), x[..., j])
         return x, soul
 
+    def aid(self, obs):
+        """开局就公开在队里的那几只 [N,2,9,2]，按候选位置放：在不在队里、剩余次数/总次数。阵亡的不算。"""
+        soul = obs["pet_id"][:, ::-1, 0, :, 2] + 1  # 用持有者自己视角的真值：没亮相时观看者那份是空的
+        x = np.stack((self.open[soul], self.aids[soul] * (1 - obs["sm_cnt"][:, ::-1, 0, :, 0])), -1)
+        x *= obs["pet"][:, ::-1, 0, :, 3:4] == 0
+        out = np.zeros((self.n, 2, 9, 2), np.float32)
+        n, s = self.ix
+        np.maximum.at(out, (n[..., None], s[..., None], self.slot[:, ::-1]), x)
+        return out
+
     def observe(self, obs, out=None):
         """引擎观测 + 记忆 → 网络输入（2N 视角）。看不到的字段在这里一次清干净。out 给出时直接写进去。"""
         f = self.frame(obs)
@@ -227,6 +244,7 @@ class Memory:
         foe[..., 71] = cover[..., None] & known
         foe[..., 0] = known
         foe[~known] = 0
+        aid = self.aid(obs)
         ids = o["pet_id"]
         ids[:, :, 1, :, 3:5] = -1
         for k in range(5, 11):
@@ -262,7 +280,7 @@ class Memory:
         sk[:, :, 1, ..., 1:4] = 0  # 对手 PP 看不到，用过几次由记忆给
         o["gem_id"][:, :, 1] = -1
         pp, clue = clues.show(self, o["sk_id"][:, :, 1], sk[:, :, 1, ..., 0] > 0, known)
-        more = self.recall(f, known) | dict(pp=pp.reshape(w, 6, 5, 3), clue=clue.reshape(w, 6, 18))
+        more = self.recall(f, known) | dict(pp=pp.reshape(w, 6, 5, 3), clue=clue.reshape(w, 6, -1), aid=aid.reshape(w, 9, 2))
         if out is None:
             out = {**{k: v.reshape(w, *v.shape[2:]) for k, v in o.items()}, **more}
         else:

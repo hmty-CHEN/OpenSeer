@@ -2,7 +2,7 @@
 
 > 模拟结果以对应发布版本收录的规则和数据为准。
 
-[下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.1/OpenSeer-3432357920.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.0.1) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
+[下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.1.0/OpenSeer-EMA-8515516136.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.1.0) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
 
 OpenSeer 提供赛尔号 6v6 对战模拟器、禁选与对战策略模型，以及自博弈训练代码。选人网络从双方各 12 只精灵的名单开始，完成禁用、首发和出阵排序。对战网络根据当前可见信息和之前的回合选择技能、换人或用药。
 
@@ -35,16 +35,16 @@ python engine/examples/linear_pg.py --iters 5
 
 ## 使用模型
 
-先按 [PyTorch 安装说明](https://pytorch.org/get-started/locally/)选好对应 CPU 或 CUDA 的版本，把[配套权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.0.1/OpenSeer-3432357920.npz)放在项目根目录。以下命令运行配对评测。
+先按 [PyTorch 安装说明](https://pytorch.org/get-started/locally/)选好对应 CPU 或 CUDA 的版本，把[配套权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.1.0/OpenSeer-EMA-8515516136.npz)放在项目根目录。以下命令运行配对评测。
 
 ```bash
 python -m pip install -r requirements.txt
-python -m training.policy eval OpenSeer-3432357920.npz --pairs 16
+python -m training.policy eval OpenSeer-EMA-8515516136.npz --pairs 16
 ```
 
-单局查询运行 `python -m training.decision OpenSeer-3432357920.npz`，每行输入一个 JSON 对象。加上 `--rollout` 可对候选动作做短推演。查询和评测均无需生成训练队伍库。[请求示例与参数](docs/decision.md)
+单局查询运行 `python -m training.decision OpenSeer-EMA-8515516136.npz`，每行输入一个 JSON 对象。加上 `--rollout` 可对候选动作做短推演。查询和评测均无需生成训练队伍库。[请求示例与参数](docs/decision.md)
 
-v1.0.1 使用主线累计 3,432,357,920 步的推理权重。在模拟器中对属性规则脚本打了 192 局，176 胜 4 平 12 负。这个脚本参与过训练。评分方法、局限及校验值见[模型卡](MODEL_CARD.md)。
+v1.1.0 发布由 10 份检查点组成的 EMA 权重，最新检查点为 8,515,516,136 步。配套引擎为 1.3.34。[选取方法与校验值](MODEL_CARD.md)
 
 ## 从头训练
 

@@ -32,6 +32,8 @@ GPUS=0 training/launch.sh --out runs/check --quick-eval --envs 16 --steps 16 --b
 
 已附上模拟得到的 [PP 变化统计](../training/data/pp_shift.json)。修改引擎的 PP 规则后，可以用 CUDA 运行 `python -m training.fit_pp 策略快照.pt 完整检查点.pt` 重新拟合。请先备份该 JSON，此命令会写回结果。输入分别使用训练生成的 `policy-*.pt` 和包含队伍库的 `latest.pt`。
 
+新版还编码公开的出战支援、技能 PP 同步和总缺口。训练会从[配合阵容配置](../training/data/combos.json)抽样，变更只用于当前对局。旧版 NPZ 的新增输入列按零初始化，可在新版策略接口中加载。
+
 ## 保存和恢复
 
 ```bash

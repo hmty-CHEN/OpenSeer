@@ -96,7 +96,8 @@ class Arena:
         plan = [(league.choose(rng), int(rng.integers(2))) for _ in range(k)]
         ours = rng.random((k, 2)) < self.share
         specs, rare = self.squads.with_rare(rows, rng, C["rare"])
-        return rows, plan, ours, specs, rare
+        odd, force = self.squads.with_combo(rows, specs, rng)
+        return rows, plan, ours, specs, rare | odd, force
 
     def initial_size(self):
         return self.need + (C["performance"]["reserve"] if self.n >= 128 else 32)
@@ -113,10 +114,10 @@ class Arena:
         """选人始终使用本轮开始时的网络。"""
         rng, old = self.rng, self.league.data.get("drafts", {})
         self.drafter.forget(old)
-        rows, plan, ours, specs, rare = prepared if prepared is not None else self.schedule(k, rng, self.league)
+        rows, plan, ours, specs, rare, force = prepared if prepared is not None else self.schedule(k, rng, self.league)
         net = lambda j, s, opp, seat: (self.drafter.net if ours[j, s] else None) if opp == "self" or s == seat else self.drafter.version(opp, old.get(opp))
-        who = [[net(j, s, *plan[j]) for s in (0, 1)] for j in range(k)]
-        sides, data = choose(self.squads, rows, who, rng, specs)
+        who = [[None if 2 * j + s in force else net(j, s, *plan[j]) for s in (0, 1)] for j in range(k)]  # 指定了出战的不过选人网络
+        sides, data = choose(self.squads, rows, who, rng, specs, force=force)
         teams = np.stack([s["team"] for pair in sides for s in pair]).reshape(-1, 6, specs.shape[-1])
         bits = kit_bits(index("pet", teams[..., 0]).ravel(), index("skill", teams[..., 1:6]).reshape(-1, 5)).reshape(k, 2, 6)
         for (opp, seat), w, side, d, odd, kit in zip(plan, who, sides, data, rare.tolist(), bits, strict=True):

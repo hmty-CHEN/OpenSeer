@@ -11,7 +11,7 @@ ALLOW = re.compile(
     r"|engine/src/\w+\.(?:cpp|h|inc)|engine/(?:python/seer_env|examples|tests)/\w+\.py"
     r"|training/(?:\w+\.py|tests/test_\w+\.py|config\.json|launch\.sh)"
     r"|data/meta/pvp_pools\.json"
-    r"|training/data/(?:cores|tier|hidden_counters|fx_sort|pp_shift)\.json"
+    r"|training/data/(?:cores|tier|hidden_counters|fx_sort|pp_shift|combos)\.json"
     r"|tools/(?:(?:audit|build_db|build_priority|gen_engine_data|gen_gear_data|gen_meta|soul_ir)\.py|prepare\.sh)"
 )
 RULES = {

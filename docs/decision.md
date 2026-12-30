@@ -2,14 +2,14 @@
 
 输入双方阵容，模型返回可选动作、各动作概率和胜平负估计。后续只需提交双方实际选定的动作和已知的结算结果。每个实例在 CPU 上运行，在内存中保存一局的状态与记忆。重复查询不会推进对局，退出程序后记忆清空。
 
-先安装[依赖](../requirements.txt)，按[数据说明](../ASSET_AUDIT.md)构建引擎，准备与当前分支匹配的 NPZ 权重。以下示例使用主分支 v1.0.1 权重，运行时不需要训练队伍库。
+先安装[依赖](../requirements.txt)，按[数据说明](../ASSET_AUDIT.md)构建引擎，准备与当前分支匹配的 NPZ 权重。以下示例使用主分支 v1.1.0 权重，运行时不需要训练队伍库。
 
 ## 命令行
 
 在仓库根目录执行以下命令。每行输入一个 JSON 对象，程序按顺序为每一行输出一个 JSON 对象。例子中双方都选择换上第二只精灵，随后给出己方的护盾值。
 
 ```bash
-python -m training.decision OpenSeer-3432357920.npz <<'JSON'
+python -m training.decision OpenSeer-EMA-8515516136.npz <<'JSON'
 {"teams":[["花寅","蓓丽安特",4329,4930,3577,3847],["杰特洛",3613,3056,4605,4766,3425]],"state":[{"hp":400},null]}
 {"op":"predict","side":1}
 {"actions":["换上蓓丽安特","换上芳馨·茉蕊儿"],"state":[{"shield":120},null]}
@@ -35,7 +35,7 @@ JSON
 ```python
 from training.decision import Policy
 
-policy = Policy("OpenSeer-3432357920.npz")
+policy = Policy("OpenSeer-EMA-8515516136.npz")
 teams = [[4353, 4643, 4329, 4930, 3577, 3847],
          [4358, 3613, 3056, 4605, 4766, 3425]]
 a = policy.respond({"op": "start", "teams": teams})
@@ -113,4 +113,4 @@ print(result["phase"], result["choice"])
 
 前三步 `ban` 填对方被禁的位置，此时省略 `lost`。从第四步 `lead` 起，`lost` 填己方被禁的三个位置。首发和后续五步 `pick` 都往 `history` 追加己方出战位置。输出的 `probabilities` 始终有 12 项。`best` 对应当前阶段所选名单中的位置，`choice` 给出精灵名称。
 
-[回归测试](../training/tests/test_decision.py)逐步比较单局查询与批量模拟的输入和输出。运行 `python -m training.tests.test_decision OpenSeer-3432357920.npz` 即可核对。
+[回归测试](../training/tests/test_decision.py)逐步比较单局查询与批量模拟的输入和输出。运行 `python -m training.tests.test_decision OpenSeer-EMA-8515516136.npz` 即可核对。

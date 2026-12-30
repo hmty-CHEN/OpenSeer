@@ -8,10 +8,10 @@ import time
 import numpy as np
 import torch
 
-from . import clues
+from . import clues, combos
 from .data import C, L, POTS, se
 from .draft import continuation_logits
-from .memory import Memory
+from .memory import AIDS, Memory
 from .ppo import forward, tensors
 
 
@@ -66,6 +66,9 @@ AVAILABLE = all((_rebuild, _side_size, _get_side, _put_side))
 _table = se.pet_table()
 _top = np.ascontiguousarray(se.skill_table()[:, 4], np.int32)
 _awake = set(se.implemented(awakened=True))
+_skill = se.skill_table()[:, 0].astype(int)
+_pp = dict(zip(_skill.tolist(), _top.tolist()))
+_lack = {int(_skill[i]) for i in np.flatnonzero(clues.LACK[:, 0])}
 
 
 @lru_cache(4096)
@@ -98,14 +101,20 @@ def memory(x, cand, slot, foe, n):
     c = x['clue'][0].astype(float)
     m.body[:, 1, :, 0], m.body[:, 1, :, 1] = c[..., 0] * c[..., 1], c[..., 1]
     m.power[:, 1, ..., 1], m.power[:, 1, ..., 0] = c[..., 6:10] * 5, c[..., 2:6] * c[..., 6:10] * 5
-    m.pace[:, 1], m.odd[:, 1] = c[..., 10:14], c[..., 14:] * 5
+    m.pace[:, 1], m.odd[:, 1] = c[..., 10:14], c[..., 14:18] * 5
+    m.sync[:, 1, :, 0], m.sync[:, 1, :, 1] = c[..., 18], c[..., 19] * 10
+    m.gap[:, 1, :, 0], m.gap[:, 1, :, 1] = c[..., 20] * 100, c[..., 21]
     return m
 
 
 def guess(x, member, n, rng):
-    """对手六只在 9 只候选里的位置 [n,6]：亮相过的照实，其余按网络的预测不重复地抽"""
+    """对手六只在 9 只候选里的位置 [n,6]：亮相过的照实，开局就公开在队里的必选，其余按网络的预测不重复地抽"""
     known, cand = x['cmap'][0].astype(int), x['cand'][0]
     rank = member[0] + rng.gumbel(size=(n, 9))
+    public = (x["aid"][0, :, 0] > 0) & (cand > 0) & ~np.isin(np.arange(len(cand)), known)
+    if np.count_nonzero(public) > np.count_nonzero(known < 0):
+        raise ValueError("公开支援成员超过剩余出战位置")
+    rank[:, public] += 1e6
     rank[:, known[known >= 0]] = -np.inf
     rank[:, cand <= 0] = -np.inf            # 没有选人信息时名单是用 0 补的
     hide = np.flatnonzero(known < 0)
@@ -113,6 +122,39 @@ def guess(x, member, n, rng):
     slot = np.tile(known, (n, 1))
     slot[:, hide] = np.argsort(-rank, axis=1)[:, :len(hide)]
     return slot
+
+
+def refit(row, shown, clue, known, both, rng):
+    """猜对手一只没亮过的那几招。row 是主流配装（就地改技能），shown 是 5 格里亮过的技能编号（没亮过为 0），clue 是这只的推算依据，
+    known 是亮过的招一共缺多少 PP，both 是名单里凑齐的套路给这一只的配招（没有为 None）。返回没亮过的格子各剩几点 {格: 点数}。
+    缺口确切知道的，挑加起来最接近的一组；只知道被斯布林蒂同步过、又学得会按缺口加伤害的招，多半是故意带了高 PP 技能。"""
+    free, have = [k for k in range(5) if not shown[k]], [int(k) for k in shown if k]
+    synced, sure = clue[18] > 0, clue[21] > 0
+    cap, rest = clue[19] * 10 if synced else 99, clue[20] * 100 - known
+    top = lambda t: [_pp.get(int(t[k]), 0) for k in free]
+    want = combos.moves(both, rng, have) if both and rng.random() < .7 else None
+    row[1:6] = place(want or row[1:6], shown)
+    four, five = se.learnable(int(row[0]), int(row[20]) & 1)
+    four = [k for k in four if k not in have]
+    if len(four) >= len(free) and (sure or (synced and not want and _lack.intersection(four + five + have) and rng.random() < .7)):
+        pick = lambda: place([*rng.permutation(four), five[rng.integers(len(five))] if five else 0], shown)
+        miss = lambda t: sum(max(v - cap, 0) for v in top(t))
+        if sure: row[1:6] = min((pick() for _ in range(200)), key=lambda t: abs(miss(t) - rest) if synced else 0)
+        else: row[1:6] = max((pick() for _ in range(12)), key=miss)
+    full = top(row[1:6]); left = [min(v, round(cap)) for v in full]
+    need = rest - sum(full) + sum(left) if sure else 0
+    for i in np.argsort([-v for v in left], kind='stable'):      # 还差的从剩得多的格子里扣
+        d = min(max(round(need), 0), left[i]); left[i] -= d; need -= d
+    return dict(zip(free, left))
+
+
+def place(want, shown):
+    """把想带的招填进没亮过的格子，亮过的原位不动。want 末一个是第五技能，前面可以多给。"""
+    out, four = [int(k) for k in shown], [int(k) for k in want[:-1] if k and k not in shown]
+    for k in range(4):
+        if not out[k]: out[k] = four.pop(0) if four else 0
+    if not out[4]: out[4] = int(want[-1])
+    return out
 
 
 def restore(net, x, own, side, n, rng, rebuild):
@@ -125,6 +167,17 @@ def restore(net, x, own, side, n, rng, rebuild):
     if (ids[:, seen] != x['pet_id'][0, 1, seen, 0]).any(): raise ValueError('亮相的精灵和候选名单对不上')
     foe = np.stack([[build(int(i), int(m)) for i, m in zip(row, sm)] for row in ids]).astype(np.int32)
     foe[:, :, 21:23] = x['suit_id'][0, 1]
+    confirmed_support = x["aid"][0, slot, 0] > 0
+    may_strip = ~seen[None, :] & ~confirmed_support
+    foe[may_strip] = combos.strip(foe[may_strip], rng)      # 没亮相的按常见比例猜带不带魂印，亮相后以看到的为准
+    shown = np.where(x['sk_id'][0, 1] > 0, _skill[np.maximum(x['sk_id'][0, 1], 0)], 0)
+    clue, spare = x['clue'][0].astype(float), {}
+    known = np.where(shown != 0, _top[np.maximum(x['sk_id'][0, 1], 0)] - 10. * x['pp'][0, ..., 1], 0).clip(0).sum(-1)
+    for k in range(n):
+        have = combos.held(_table[ids[k], 0])
+        for j in range(6):
+            both = have.get(int(foe[k, j, 0]))
+            if both or clue[j, 18] > 0 or clue[j, 21] > 0: spare[k, j] = refit(foe[k, j], shown[j], clue[j], known[j], both, rng)
     env = batch(n)
     env.begin_all(np.stack([np.tile(own, (n, 1, 1)), foe], 1).astype(np.int32), np.full((n, 2), 6, np.int32),
                   np.full(n, int(1 - x['g'][0, 4])), int(rng.integers(1 << 32)))
@@ -134,6 +187,11 @@ def restore(net, x, own, side, n, rng, rebuild):
     a = [np.ascontiguousarray(v, t) for v, t in a]
     for k in range(n):
         s = env.save(k); rebuild(s, *[v.ctypes.data for v in a]); _put_side(s, side); env.load(k, s)
+        for j in np.flatnonzero(~seen):         # 没亮相但图标上看得到剩余次数的
+            soul, left = int(env.obs['pet_id'][k, 1, 0, j, 2]), x['aid'][0, slot[k, j], 1]
+            if confirmed_support[k, j] and soul in AIDS: at, top = AIDS[soul]; L.lib.seer_poke(env._h, k, b'v', 1, int(j), at, top - round(float(left) * top))
+        for j in np.flatnonzero(seen):          # 没亮过的招剩几点
+            for i, v in spare.get((k, j), {}).items(): L.lib.seer_poke(env._h, k, b'pp', 1, int(j), int(i), int(v))
     if env.check() != (0, 0): raise ValueError('重建的局面没通过引擎自检')
     return env, slot
 

@@ -37,9 +37,9 @@ def index(kind, ids):
 
 
 def pack(specs):
-    """背包配装 [...,12,36] → 自己一方的输入 [...,12,15]：精灵、5 技能、六维、是否觉醒、套装、称号。"""
+    """背包配装 [...,12,36] → 自己一方的输入 [...,12,15]：精灵、5 技能、六维、形态与魂印标记、套装、称号。"""
     return np.concatenate(
-        [index("pet", specs[..., :1]), index("skill", specs[..., 1:6]), specs[..., 6:12], specs[..., 20:21] & 1, specs[..., 21:23] + 1], -1
+        [index("pet", specs[..., :1]), index("skill", specs[..., 1:6]), specs[..., 6:12], specs[..., 20:21], specs[..., 21:23] + 1], -1
     ).astype(np.int32)
 
 
@@ -147,7 +147,7 @@ def continuation_logits(lp, value=None):
 
 
 @torch.no_grad()
-def play(lib, rows, who, rng, specs=None, focused=False):
+def play(lib, rows, who, rng, specs=None, focused=False, force=None):
     """走完 K 局的禁用和出战顺序。rows [K,2] 是双方在队伍库里的行；who[k][s] 是那一方用的选人网络，None 为旧规则。specs [2K,12,36] 给出时代替队伍库里的配装（临时换进少见精灵）。
     返回 (每局双方的名单, 每局双方的学习样本，旧规则选的为 None)。"""
     me = np.asarray(rows).reshape(-1)
@@ -187,6 +187,9 @@ def play(lib, rows, who, rng, specs=None, focused=False):
     for i in range(n):
         if nets[i] is None:
             act[i, BANS:] = lib.pick(me[i], keep[i], rng)
+            at = (force or {}).get(i)
+            if at and not lost[i, at].any():
+                act[i, BANS:] = [*at, *(k for k in act[i, BANS:] if k not in at)][: STEPS - BANS]
     sides = [lib.side(me[i], keep[i], np.flatnonzero(lost[i]), act[i, BANS:], rng, specs[i]) for i in range(n)]
     t = torch.from_numpy
     row = lambda i: None if nets[i] is None else dict(own=t(own[i].copy()), foe=t(foe[i].copy()), lost=t(lost[i].copy()), act=t(act[i].astype(np.int8)), logp=t(logp[i].copy()))

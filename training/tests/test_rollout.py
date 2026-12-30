@@ -38,7 +38,7 @@ def visibility(policy, side):
     assert policy.respond(request) == expected
 
     opponent = teams[1 - side]
-    opponent[-1] = {
+    opponent[4] = {
         "id": candidates[1 - side][-1],
         "stats": [500, 300, 300, 300, 300, 300],
     }

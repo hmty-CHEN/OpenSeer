@@ -13,6 +13,7 @@ root = Path(os.environ.get("SEER_ROOT", BASE / "engine"))
 sys.path.insert(0, str(root / "python"))
 import seer_env as se
 from seer_env import gear
+from . import combos
 from .baselines import decide
 
 # 不读个人配置
@@ -167,14 +168,17 @@ def render(p, suit, rng, profile="normal"):
     return render_pet(int(IDS[p]), AWAKE[p], suit, rng, profile)
 
 
-def render_pet(pet, awake, suit, rng, profile="normal"):
-    adv = int(awake and rng.random() < {"awakened": 1., "strong": .93, "normal": .78}.get(profile, .5))
+def render_pet(pet, awake, suit, rng, profile="normal", kit=None, adv=None):
+    if adv is None:
+        adv = int(awake and rng.random() < {"awakened": 1., "strong": .93, "normal": .78}.get(profile, .5))
     tiers, vary, moves, fifth = ((.45, .4, .15), .3, .55, .7) if profile == "strong" else ((.5, .3, .2), .5, .6, .6)
     b = se.random_build(pet, rng, adv, tiers, vary, 0.)
     key = "skills_adv" if adv else "skills"
     wild = profile == "wild"
     swap = wild or rng.random() < moves                              # 前四格和第五分开抽：强力第五（多为特训第五）单独给概率
     b[key] = se.random_moves(pet, rng, adv, swap=.6 if swap else 0., fifth=fifth, stones=.1 if swap else 0., wild=.8 if wild else 0.)
+    if kit:
+        b[key] = [int(k) for k in kit]
     known = (se.default_build(pet, adv, user=False)["gems"] or {}) if rng.random() < .45 else None
     if "gems" in se.user_builds().get(pet, {}):                      # 手填的不动
         pass
@@ -777,6 +781,33 @@ class Squads:
                 for at, pet in zip(rng.choice(12, len(pets), replace=False), pets):
                     specs[2 * k + s, at] = render_pet(int(pet), False, int(self.suit[rows[k, s]]), rng, profile)
         return specs, hit
+
+    def with_combo(self, rows, specs, rng):
+        """给一部分背包临时换进一整套人类常用的配合（combos.py）。直接改 specs [2K,12,36]，返回 (换过的局 [K], {第几方: 必须上场的背包位置，先后即出战先后})。
+        同 with_rare：只影响这一局，不进队伍库，不计评分。"""
+        me, hit, force = np.asarray(rows).reshape(-1), np.zeros(len(rows), bool), {}
+        for i in np.flatnonzero(rng.random(len(me)) < combos.SHARE):
+            c = combos.draw(rng)
+            ids, want, pool = specs[i, :, 0], [p["id"] for p in c["pets"]], ERAS[self.era[me[i]]]
+            if not all(k < len(PIDX) and PIDX[k] >= 0 for k in want):
+                continue
+            for _ in range(20):                                           # 换掉哪几只：换完仍要守限制池名额
+                free = [int(k) for k in rng.permutation(12) if ids[k] not in want]
+                at = [int(np.flatnonzero(ids == k)[0]) if k in ids else free.pop() for k in want]
+                new = ids.copy()
+                new[at] = want
+                in_pool = PIDX[new[new < len(PIDX)]]
+                if (np.bincount(pool[in_pool[in_pool >= 0]], minlength=len(CAP)) <= CAP).all():
+                    break
+            else:
+                continue
+            for p, k in zip(c["pets"], at):
+                specs[i, k] = render_pet(p["id"], AWAKE[PIDX[p["id"]]], int(self.suit[me[i]]), rng, "strong", combos.moves(p, rng), p.get("adv"))
+            hit[i // 2] = True
+            if rng.random() < combos.FORCE:
+                force[int(i)] = at
+        combos.strip(specs, rng)                                          # 库坦这类常有人不带魂印，每局重新抽
+        return hit, force
 
     def _pick_a(self, k, rng):
         c = self.rows[k][rng.integers(len(self.rows[k]), size=8)]

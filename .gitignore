@@ -52,6 +52,7 @@ training/data/*
 !training/data/hidden_counters.json
 !training/data/fx_sort.json
 !training/data/pp_shift.json
+!training/data/combos.json
 docs/*
 !docs/training.md
 !docs/engine.md

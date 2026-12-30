@@ -5,6 +5,7 @@ import copy
 import json
 import sys
 
+import numpy as np
 import torch
 
 from .data import INDEX
@@ -71,6 +72,12 @@ class Policy:
                 "choice": None,
             }
         x = tensors(pos.x, "cpu", slice(side, side + 1))
+        if pos.assumed[1 - side]:
+            assumed = [INDEX[k] for k in pos.assumed[1 - side]]
+            candidates = x["cand"].numpy()
+            shown = pos.x["cmap"][side]
+            hidden = np.isin(candidates, assumed) & ~np.isin(np.arange(candidates.shape[1]), shown)
+            x["aid"] = x["aid"].masked_fill(torch.from_numpy(hidden[..., None]), 0)
         if allowed is not None:
             check(isinstance(allowed, list), "allowed 需要动作列表")
             allowed = [pos.action(side, a) for a in allowed]

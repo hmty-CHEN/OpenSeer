@@ -8,7 +8,7 @@ from torch.nn import functional as F
 
 from . import dist
 from .data import C, P, require
-from .net import Net
+from .net import GROWN, Net
 from .throttle import pace
 
 
@@ -91,6 +91,14 @@ class Learner:
         if len(g[0]["params"]) < n:  # 后来加的层排在最后，动量从零开始
             state = {**state, "opt": dict(state=state["opt"]["state"], param_groups=[{**g[0], "params": list(range(n))}])}
         self.opt.load_state_dict(state["opt"])
+        for name, more in GROWN.items():
+            parameter = self.net.get_parameter(name)
+            moments = self.opt.state.get(parameter, {})
+            rows, columns = parameter.shape
+            for key in ("exp_avg", "exp_avg_sq", "max_exp_avg_sq"):
+                value = moments.get(key)
+                if value is not None and value.shape == (rows, columns - more):
+                    moments[key] = F.pad(value, (0, more))
         self.avg.load_state_dict(state.get("avg", state["model"]))
         self.slow.load_state_dict(state.get("slow", self.avg.state_dict()))
 

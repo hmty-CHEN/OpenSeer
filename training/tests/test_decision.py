@@ -50,7 +50,9 @@ def main(path):
     init = {"op": "start", "teams": teams, "candidates": [own[:9], foe[:9]], "seed": 42, "samples": 8}
     base = policy.respond(init)
     short = policy.respond({**init, "teams": [teams[0], teams[1][:1]]})
-    assert short.pop("assumed") == [[], teams[1][1:]] and short == base
+    assert short.pop("assumed") == [[], teams[1][1:]]
+    valid(short)
+    assert all(short[key] == base[key] for key in ("phase", "step", "legal", "labels"))
     assert policy.respond({"allowed": [{"switch": own[1]}]})["best"] == 6
     prior = policy.respond({"actions": [6, 6]})
     assert prior["assumed"] == [[], foe[2:6]]

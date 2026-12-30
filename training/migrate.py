@@ -23,7 +23,7 @@ import torch
 
 from .data import BASE, C, ENGINE, INDEX, L, digest, require, se
 from .draft import Draft, VOCAB
-from .net import Net
+from .net import GROWN, Net
 
 HERE = Path(__file__).resolve().parent
 BY_ID = {"pet.weight": "pet", "skill.weight": "skill"}  # 其余词表的下标就是游戏编号
@@ -59,6 +59,8 @@ class Map:
             return y
         if name in ("special.weight", "special.bias") and len(x) == 5 and want[0] == 7:  # 普通体力照抄雷诺、普通活力照抄修，接着学
             return torch.cat([x, torch.zeros_like(x[:2]) if zero else x[[2, 1]]])
+        if name in GROWN and x.shape == (want[0], want[1] - GROWN[name]):
+            return torch.nn.functional.pad(x, (0, GROWN[name]))
         if x.ndim == 0:
             require(x.shape == want, f"{name} 标量形状不同")
             return x.clone()
