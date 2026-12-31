@@ -1,5 +1,14 @@
 # OpenSeer
 
+## 永久停更与模型使用声明
+
+> [!IMPORTANT]
+> **自 2026 年 12 月 31 日起，OpenSeer 仓库永久停止更新。**
+>
+> **本仓库发布的所有模型，以及下游开发者基于本项目的代码、模拟器或模型权重训练、微调或开发的模型，均不得用于游戏实时辅助。** 实时辅助包括在实际对局中提供禁选、出招等实时建议，以及自动操作游戏客户端。请将模型用于离线模拟、研究和赛后复盘。
+
+赛尔号官方已明确禁止在巅峰实时竞技中使用第三方 AI 工具进行实时决策辅助或自动化操作。[赛尔号官方公告](https://www.bilibili.com/opus/1287965867784536068)
+
 > 模拟结果以对应发布版本收录的规则和数据为准。
 
 [下载模型权重](https://github.com/hmty-CHEN/OpenSeer/releases/download/v1.1.0/OpenSeer-EMA-8515516136.npz) · [版本与校验值](https://github.com/hmty-CHEN/OpenSeer/releases/tag/v1.1.0) · [训练指南](docs/training.md) · [来源与致谢](SOURCES.md)
